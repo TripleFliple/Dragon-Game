@@ -1,0 +1,382 @@
+// Builds cities, fortresses, villages and sky cities from the world sites.
+// Each settlement becomes ONE merged mesh (one draw call) plus colliders the
+// dragon can bump into and land on, plus the humans who live there.
+
+import { TAU, rng, personName } from './core.js';
+import { mergePieces, propModels, variantsOf } from './models.js';
+const THREE = window.THREE;
+
+const WALLS = ['#efe6d2', '#e8dcc0', '#d9cbb0', '#f3efe6', '#e6d6bf'];
+const STONE = ['#a79f93', '#9a9286', '#b3ab9e'];
+const ROOFS = ['#b5523b', '#c66a3d', '#5a6f8f', '#7a5a45', '#8a3f3f', '#4f7a6a'];
+const SKYW = ['#fff3e0', '#fbe9f3', '#e9f2ff', '#f0fff4'];
+const SKYR = ['#ff8fab', '#7ab8ff', '#ffd166', '#b39ddb', '#8fe3c8'];
+const SHIRTS = ['#c0392b', '#2e86c1', '#27ae60', '#8e44ad', '#d68910', '#16a085', '#e67e22', '#5d6d7e', '#f1c40f', '#a93226'];
+const SKIN = ['#f5d0b5', '#e0ac8a', '#c68863', '#8d5a3b', '#f2c6a0', '#a8714f'];
+const HAIR = ['#2b1d14', '#5a3a22', '#c9a36b', '#8a4a2a', '#1a1a1a', '#d8d0c0'];
+
+let gableGeo = null;
+function gable() {
+  if (gableGeo) return gableGeo;
+  // unit gable roof: x -.5..+.5 (length), z -.5..+.5 (width), y 0..1
+  const p = [-.5, 0, -.5, -.5, 1, 0, .5, 1, 0, -.5, 0, -.5, .5, 1, 0, .5, 0, -.5, -.5, 0, .5, .5, 1, 0, -.5, 1, 0, -.5, 0, .5, .5, 0, .5, .5, 1, 0, -.5, 0, -.5, -.5, 0, .5, -.5, 1, 0, .5, 0, -.5, .5, 1, 0, .5, 0, .5];
+  gableGeo = new THREE.BufferGeometry(); gableGeo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); gableGeo.computeVertexNormals();
+  return gableGeo;
+}
+const box = () => new THREE.BoxGeometry(1, 1, 1).translate(0, .5, 0);
+const cylU = (seg = 10) => new THREE.CylinderGeometry(1, 1, 1, seg).translate(0, .5, 0);
+const coneU = (seg = 10) => new THREE.ConeGeometry(1, 1, seg).translate(0, .5, 0);
+
+export function buildSettlements(world, scene, colliders) {
+  const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [] };
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // castles, walls and towers: stone blocks drawn in the shader (rows with mortar, each block a little different)
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+      vWP = (modelMatrix * vec4(transformed, 1.0)).xyz; vWN = normalize(mat3(modelMatrix) * objectNormal);`);
+    sh.fragmentShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        vec3 n = normalize(vWN); vec2 q;
+        if (abs(n.y) > 0.7) q = vWP.xz * vec2(0.8, 1.6);
+        else { vec2 t = normalize(vec2(-n.z, n.x) + 1e-5); q = vec2(dot(vWP.xz, t) * 0.8, vWP.y * 1.6); }
+        float row = floor(q.y); q.x += mod(row, 2.0) * 0.5;
+        vec2 cell = floor(q), f = fract(q);
+        float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float edge = min(min(f.x, 1.0 - f.x) * 1.25, min(f.y, 1.0 - f.y) * 0.62);
+        float mortar = smoothstep(0.02, 0.07, edge);
+        diffuseColor.rgb *= (0.86 + 0.22 * h) * (0.62 + 0.38 * mortar);
+      }`);
+  };
+  const BOX = box(), CYL = cylU(), CYL6 = cylU(6), CONE = coneU(), GAB = gable();
+  // paths painted into the ground colours (dark earth in villages, grey under city cobbles)
+  const V = world.V, cellW = world.cell, C = world.C;
+  const paintPath = (x0, z0, x1, z1, width, col) => {
+    const ex = x1 - x0, ez = z1 - z0, l2 = ex * ex + ez * ez + 1e-6, pad = width + cellW;
+    const ia = Math.max(0, Math.floor((Math.min(x0, x1) - pad + world.half) / cellW)), ib = Math.min(V - 1, Math.ceil((Math.max(x0, x1) + pad + world.half) / cellW));
+    const ja = Math.max(0, Math.floor((Math.min(z0, z1) - pad + world.half) / cellW)), jb = Math.min(V - 1, Math.ceil((Math.max(z0, z1) + pad + world.half) / cellW));
+    for (let j = ja; j <= jb; j++) for (let i = ia; i <= ib; i++) {
+      const px = i * cellW - world.half, pz = j * cellW - world.half, t = Math.max(0, Math.min(1, ((px - x0) * ex + (pz - z0) * ez) / l2));
+      const d = Math.hypot(px - x0 - ex * t, pz - z0 - ez * t), k = Math.max(0, Math.min(1, (width / 2 + cellW * .6 - d) / (cellW * .8))) * .85;
+      if (k <= 0) continue; const n = j * V + i;
+      for (let c = 0; c < 3; c++) C[n * 3 + c] += (col[c] - C[n * 3 + c]) * k;
+      if (world.road) world.road[n] = 1;
+    }
+  };
+  const DIRT = [92, 70, 46], CITYGROUND = [108, 103, 96];   // ground colours are stored 0-255
+  const streets = []; // cobble strips: [x0, z0, x1, z1, width]
+  for (const s of world.allSettlements()) {
+    const r = rng(Math.floor(s.x * 13 + s.z * 7) ^ world.seed), P = [];
+    const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
+    const W = (lx, lz) => [s.x + lx * cs + lz * sn, s.z - lx * sn + lz * cs];
+    const dome = (d, R) => .06 * R * Math.max(0, 1 - (d / R) ** 2);   // island tops rise gently toward the middle
+    const ground = (x, z) => s.kind === 'sky' ? s.y + dome(Math.hypot(x - s.x, z - s.z), s.r) : Math.max(world.heightAt(x, z), 0.2);
+    // add an oriented box piece + collider. local pos, size, yaw
+    const addBox = (lx, lz, w, d, h, color, yaw = 0, y0 = null, solid = true, roofColor = null, roofH = 0) => {
+      const [x, z] = W(lx, lz), g = y0 ?? ground(x, z) - .3;
+      P.push({ g: BOX, c: color, p: [x, g, z], r: [0, s.rot + yaw, 0], s: [w, h + .3, d] });
+      if (roofColor) P.push({ g: GAB, c: roofColor, p: [x, g + h + .3, z], r: [0, s.rot + yaw, 0], s: [w + .8, roofH, d + .8] });
+      if (solid) colliders.add({ x, z, ang: s.rot + yaw, hx: w / 2, hz: d / 2, bottom: g, top: g + h + .3 + roofH * .55, s });
+      return g;
+    };
+    // battlements: a row of stone teeth along both edges of a wall top (wall centre x,z, turned th, length w, depth d)
+    const crenellate = (x, z, th, w, d, top, color) => {
+      const c = Math.cos(th), sn2 = Math.sin(th), n = Math.max(2, Math.floor(w / 2.2));
+      for (let i = 0; i < n; i++) { const t = -w / 2 + (i + .5) * w / n; for (const o of [-d / 2 + .28, d / 2 - .28]) P.push({ g: BOX, c: color, p: [x + t * c + o * sn2, top, z - t * sn2 + o * c], r: [0, th, 0], s: [w / n * .55, 1.15, .55] }); }
+    };
+    const DARK = '#2b2622';
+    const addTower = (lx, lz, rad, h, color, roof, y0 = null) => {
+      const [x, z] = W(lx, lz), g = y0 ?? ground(x, z) - .5, top = g + h + .5;
+      P.push({ g: CYL, c: color, p: [x, g, z], s: [rad, h + .5, rad] });
+      P.push({ g: CYL, c: color, p: [x, top - .9, z], s: [rad * 1.13, 1.5, rad * 1.13] });              // corbelled ring at the top
+      const nm = Math.round(rad * 2.2) + 5;                                                            // merlons round the parapet
+      for (let k = 0; k < nm; k++) { const a = k / nm * TAU; P.push({ g: BOX, c: color, p: [x + Math.cos(a) * rad * 1.05, top + .55, z + Math.sin(a) * rad * 1.05], r: [0, -a, 0], s: [.45, 1.05, rad * TAU / nm * .5] }); }
+      for (let yy = g + 3; yy < top - 3; yy += 4.5) for (let k = 0; k < 3; k++) { const a = k / 3 * TAU + yy * .7; P.push({ g: BOX, c: DARK, p: [x + Math.cos(a) * rad * .99, yy, z + Math.sin(a) * rad * .99], r: [0, -a, 0], s: [.2, 1.3, .28] }); } // arrow slits
+      if (roof) {
+        P.push({ g: CONE, c: roof, p: [x, top + .1, z], s: [rad * 1.02, rad * 2.6, rad * 1.02] });
+        P.push({ g: CYL6, c: '#5a4a3a', p: [x, top + rad * 2.6, z], s: [.08, 1.6, .08] });
+      }
+      colliders.add({ x, z, r: rad, bottom: g, top: g + h + .5 + (roof ? rad * 1.2 : 0), s });
+      return [x, g + h + .5, z];
+    };
+    const houses = [], spots = [], cottages = [];
+    // floating island model (top at y, radius R), with a collider to stand on
+    const addIsland = (x, z, y, R, vi, rot, site) => {
+      const im = propModels.island; if (!im) return false;
+      const vs = variantsOf(im), v = vs[Math.abs(vi) % vs.length], k = R / 10;
+      for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
+      for (let i = 0; i < 8; i++) { const rr = R * .92 * (1 - i / 8); colliders.add({ x, z, r: rr, bottom: y - R * 1.2, top: y + .1 + dome(rr, R), s: site, island: true }); } // gently domed top
+      return true;
+    };
+    // a cottage at a world point (islets have their own height)
+    const addCottageAt = (x, z, y, yaw, w, d) => {
+      const cm = propModels.cottage; if (!cm) return;
+      const vs = variantsOf(cm), v = Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % vs.length, sz0 = vs[v].size, sx = w / sz0.x, szz = d / sz0.z, sy = (sx + szz) / 2;
+      cottages.push({ x, y, z, yaw, sx, sy, sz: szz, v });
+      colliders.add({ x, z, ang: yaw, hx: w / 2, hz: d / 2, bottom: y, top: y + sz0.y * sy * .62, s });
+      houses.push([x + Math.sin(yaw) * (d / 2 + 1.6), z + Math.cos(yaw) * (d / 2 + 1.6)]);
+    };
+    const addTreeAt = (x, z, y, rr) => {
+      const tm = propModels.broad; if (!tm) return; const v = variantsOf(tm)[Math.floor(rr() * 3) % variantsOf(tm).length], sc = rr.range(.9, 1.3), rot = rr() * TAU;
+      for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y - .15, z); m.rotation.y = rot; m.scale.setScalar(sc); scene.add(m); out.meshes.push(m); }
+    };
+    // rope bridge: sagging planks with rope rails, walkable
+    const bridge = (x0, z0, y0, x1, z1, y1) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), dx = (x1 - x0) / L, dz = (z1 - z0) / L, ang = Math.atan2(-dz, dx), sag = L * .06, n = Math.ceil(L / .75);
+      const at = t => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t - sag * Math.sin(Math.PI * t), z0 + (z1 - z0) * t];
+      for (let i = 0; i <= n; i++) { const [x, y, z] = at(i / n); P.push({ g: BOX, c: i % 3 ? '#8a6440' : '#74523a', p: [x, y - .12, z], r: [0, ang, 0], s: [.55, .12, 2.4] }); }
+      for (let i = 0; i < 12; i++) for (const o of [-1.15, 1.15]) {
+        const [xa, ya, za] = at(i / 12), [xb, yb, zb] = at((i + 1) / 12), sx = -dz * o, sz = dx * o, len = Math.hypot(xb - xa, yb - ya, zb - za);
+        P.push({ g: BOX, c: '#6b5236', p: [(xa + xb) / 2 + sx, (ya + yb) / 2 + .9, (za + zb) / 2 + sz], r: [0, ang, -Math.atan2(yb - ya, Math.hypot(xb - xa, zb - za))], s: [len, .07, .07] });
+        if (i % 2 === 0) P.push({ g: BOX, c: '#5a4430', p: [xa + sx, ya, za + sz], s: [.12, 1, .12] });
+      }
+      for (let i = 0; i < Math.ceil(L / 3); i++) { const [x, y, z] = at((i + .5) / Math.ceil(L / 3)); colliders.add({ x, z, ang, hx: L / Math.ceil(L / 3) / 2 + .2, hz: 1.2, bottom: y - .5, top: y, s }); }
+    };
+    // turn a house at local (lx, lz) so its front door looks at local point (tx, tz)
+    const face = (lx, lz, tx, tz) => { const [x, z] = W(lx, lz), [a, b] = W(tx, tz); return Math.atan2(a - x, b - z) - s.rot; };
+    const addHouse = (lx, lz, yaw, sky = false) => {
+      const w = r.range(6, 9.5), d = r.range(5.5, 8), h = r.range(3.6, 6.5);
+      const cm = propModels.cottage;
+      if (cm) { // pipeline cottage, stretched to this footprint (one instanced draw per look per town)
+        const [x, z] = W(lx, lz), vs = variantsOf(cm), v = Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % vs.length, sz0 = vs[v].size;
+        const g = ground(x, z) - (sky ? .55 : .3), sx = w / sz0.x, sz = d / sz0.z, sy = (sx + sz) / 2;
+        cottages.push({ x, y: g, z, yaw: s.rot + yaw, sx, sy, sz, v });
+        colliders.add({ x, z, ang: s.rot + yaw, hx: w / 2, hz: d / 2, bottom: g, top: g + sz0.y * sy * .62, s });
+        houses.push([x + Math.sin(s.rot + yaw) * (d / 2 + 1.6), z + Math.cos(s.rot + yaw) * (d / 2 + 1.6)]);  // in front of the door
+        return;
+      }
+      const g = addBox(lx, lz, w, d, h, sky ? r.pick(SKYW) : r.pick(WALLS), yaw, sky ? s.y + 1 : null, true, sky ? r.pick(SKYR) : r.pick(ROOFS), r.range(2.2, 3.4));
+      // door
+      const [dx, dz] = W(lx + Math.sin(yaw) * (d / 2 + .02) * 0, lz + d / 2 + .05);
+      P.push({ g: BOX, c: '#6b4a32', p: [dx, g + .3, dz], r: [0, s.rot + yaw, 0], s: [1.2, 2.1, .12] });
+      // chimney
+      if (r() < .5) { const [cx, cz] = W(lx + w * .25, lz - d * .15); P.push({ g: BOX, c: '#8c7a6a', p: [cx, g + h, cz], r: [0, s.rot, 0], s: [.7, 3, .7] }); }
+      houses.push(W(lx, lz + d / 2 + 1.6));
+    };
+
+    if (s.kind === 'city') {
+      const R = s.r, nseg = Math.max(12, Math.round(TAU * R / 20)), wallH = 9, stoneC = r.pick(STONE);
+      const gates = [0, 1, 2, 3].map(k => Math.round(k * nseg / 4) % nseg);
+      for (let k = 0; k < nseg; k++) {
+        const a0 = k / nseg * TAU, a1 = (k + 1) / nseg * TAU;
+        const x0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, x1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
+        addTower(x0, z0, 2.6, wallH + 6, stoneC, k % 2 ? null : '#5a6f8f');
+        const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, len = Math.hypot(x1 - x0, z1 - z0), yaw = -Math.atan2(z1 - z0, x1 - x0);
+        if (gates.includes(k)) { // gatehouse: arch over an opening
+          const [gx, gz] = W(mx, mz), g = ground(gx, gz);
+          P.push({ g: BOX, c: stoneC, p: [gx, g + 7, gz], r: [0, s.rot + yaw, 0], s: [len, 3, 3] });
+          crenellate(gx, gz, s.rot + yaw, len, 3, g + 10, stoneC);
+          { const th = s.rot + yaw, c = Math.cos(th), sn2 = Math.sin(th), nb = Math.floor(len / 1.4); for (let i = 0; i <= nb; i++) { const t = -len / 2 + i * len / nb; P.push({ g: BOX, c: '#3a342e', p: [gx + t * c, g + 5.2, gz - t * sn2], r: [0, th, 0], s: [.22, 1.9, .22] }); } P.push({ g: BOX, c: '#3a342e', p: [gx, g + 5.6, gz], r: [0, th, 0], s: [len, .22, .22] }); } // raised portcullis
+          colliders.add({ x: gx, z: gz, ang: s.rot + yaw, hx: len / 2, hz: 1.5, bottom: g + 7, top: g + 10, s });
+          spots.push(W(mx * .85, mz * .85));
+        } else { const gw = addBox(mx, mz, len, 2.4, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 2.4, gw + wallH + .3, stoneC); }
+      }
+      // castle keep
+      const kc = r.pick(STONE);
+      { const gk2 = addBox(0, 0, 18, 18, 16, kc), [kx, kz] = W(0, 0);
+        for (const [ox, oz, th] of [[0, -8.75, 0], [0, 8.75, 0], [-8.75, 0, Math.PI / 2], [8.75, 0, Math.PI / 2]]) {
+          const [ex, ez] = W(ox, oz); crenellate(ex, ez, s.rot + th, 18, .6, gk2 + 16.3, kc);
+          for (const yy of [6, 11]) for (const t of [-5, 0, 5]) { const c = Math.cos(s.rot + th), sn2 = Math.sin(s.rot + th), o = (ox || oz) > 0 ? .05 : -.05; P.push({ g: BOX, c: DARK, p: [ex + t * c, gk2 + yy, ez - t * sn2], r: [0, s.rot + th, 0], s: [1.1, 2.2, .7] }); } // tall windows
+        }
+        void kx; void kz; }
+      for (const [a, b] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) addTower(a, b, 3, 21, kc, '#5a6f8f');
+      const top = addTower(0, 0, 4.2, 30, kc, r.pick(['#5a6f8f', '#8a3f3f', '#4f7a6a']));
+      P.push({ g: CYL6, c: '#6b5a4a', p: [top[0], top[1] + 8, top[2]], s: [.12, 6, .12] });
+      P.push({ g: BOX, c: r.pick(SHIRTS), p: [top[0] + 1.2, top[1] + 11.5, top[2]], s: [2.4, 1.5, .1] });
+      // market stalls in the plaza
+      for (let k = 0; k < 7; k++) { const a = k / 7 * TAU + .3, lx = Math.cos(a) * 20, lz = Math.sin(a) * 20; addBox(lx, lz, 3, 2.4, 1.2, '#a8835a', a, null, true, r.pick(['#e74c3c', '#f1c40f', '#3498db', '#2ecc71']), 1); spots.push(W(lx * .8, lz * .8)); }
+      // houses on a street grid
+      const cell = 13, sxs = [];
+      for (let gx = -R + 10; gx < R - 10; gx += cell) if (Math.round(gx / cell) % 3 === 0) sxs.push(gx);
+      for (let gx = -R + 10; gx < R - 10; gx += cell) for (let gz = -R + 10; gz < R - 10; gz += cell) {
+        const d = Math.hypot(gx, gz); if (d < 31 || d > R - 11) continue;
+        if (Math.round(gx / cell) % 3 === 0 || Math.round(gz / cell) % 3 === 0) { if (r() < .25) spots.push(W(gx, gz)); continue; }
+        if (r() < .12) continue;
+        const hx = gx + r.range(-1, 1), hz = gz + r.range(-1, 1); r.int(0, 3);
+        // front door to the nearest street (houses by the market square face the square)
+        let best = null; for (const sx of sxs) if (!best || Math.abs(sx - gx) < best[0]) best = [Math.abs(sx - gx), sx, hz];
+        for (const sz of sxs) if (Math.abs(sz - gz) < best[0]) best = [Math.abs(sz - gz), hx, sz];
+        addHouse(hx, hz, Math.hypot(gx, gz) < 45 ? face(hx, hz, 0, 0) : face(hx, hz, best[1], best[2]));
+      }
+      // cobbled streets along the grid lines, and a paved market square
+      for (const v of sxs) {
+        const half = Math.sqrt(Math.max(0, (R - 6) ** 2 - v * v)); if (half < 8) continue;
+        const inner = Math.abs(v) < 27 ? Math.sqrt(27 * 27 - v * v) : 0, spans = inner ? [[-half, -inner], [inner, half]] : [[-half, half]];
+        for (const [a, b] of spans) if (b - a > 2) for (const [x0, z0, x1, z1] of [[v, a, v, b], [a, v, b, v]]) { const [p, q] = W(x0, z0), [p2, q2] = W(x1, z1); streets.push([p, q, p2, q2, 6]); paintPath(p, q, p2, q2, 6, CITYGROUND); }
+      }
+      { const [px, pz] = W(0, 0); streets.push([px, pz, px, pz, 56, 'square']); for (let k = 0; k < 12; k++) { const a = k / 12 * TAU; paintPath(px, pz, px + Math.cos(a) * 27, pz + Math.sin(a) * 27, 10, CITYGROUND); } }
+      // dragon shelter outside the first gate
+      const ga = gates[0] / nseg * TAU + Math.PI / nseg, sx = Math.cos(ga) * (R + 30), sz = Math.sin(ga) * (R + 30), yaw = -ga + Math.PI / 2;
+      const [wx, wz] = W(sx, sz), g = ground(wx, wz) - .3;
+      const fw = 24, fd = 16, fh = 9;
+      const loc = (a, b) => W(sx + a * Math.cos(-yaw) - b * Math.sin(-yaw) * -1 * 0 + 0, sz); // (unused helper kept simple)
+      for (const [ox, oz, w, d] of [[0, -fd / 2, fw, 1], [-fw / 2, 0, 1, fd], [fw / 2, 0, 1, fd]]) {
+        const lx = sx + ox * Math.cos(yaw) + oz * Math.sin(yaw), lz = sz - ox * Math.sin(yaw) + oz * Math.cos(yaw);
+        addBox(lx, lz, w, d, fh, '#9c4f3a', yaw, g);
+      }
+      P.push({ g: GAB, c: '#6b4a32', p: [wx, g + fh + .3, wz], r: [0, s.rot + yaw, 0], s: [fw + 1.5, 5, fd + 1.5] });
+      colliders.add({ x: wx, z: wz, ang: s.rot + yaw, hx: fw / 2 + .7, hz: fd / 2 + .7, bottom: g + fh, top: g + fh + 3, s });
+      P.push({ g: BOX, c: '#e8c86a', p: [wx, g + .3, wz], r: [0, s.rot + yaw, 0], s: [fw - 3, .4, fd - 3] }); // straw
+      out.shelters.push({ s, x: wx, z: wz, y: g + .6, r: 9 });
+      s.shelter = out.shelters[out.shelters.length - 1];
+      void loc;
+    } else if (s.kind === 'fort') {
+      const R = s.r, n = 5 + (r() < .5 ? 1 : 0), stoneC = r.pick(STONE), wallH = 12;
+      for (let k = 0; k < n; k++) {
+        const a0 = k / n * TAU, a1 = (k + 1) / n * TAU, x0 = Math.cos(a0) * R, z0 = Math.sin(a0) * R, x1 = Math.cos(a1) * R, z1 = Math.sin(a1) * R;
+        addTower(x0, z0, 4.5, wallH + 9, stoneC, null);
+        const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, len = Math.hypot(x1 - x0, z1 - z0), yaw = -Math.atan2(z1 - z0, x1 - x0);
+        if (k === 0) { const [gx, gz] = W(mx, mz), g = ground(gx, gz); P.push({ g: BOX, c: stoneC, p: [gx, g + 8, gz], r: [0, s.rot + yaw, 0], s: [len, 4, 4] }); colliders.add({ x: gx, z: gz, ang: s.rot + yaw, hx: len / 2, hz: 2, bottom: g + 8, top: g + 12, s }); spots.push(W(mx * .8, mz * .8)); }
+        else { const gw = addBox(mx, mz, len, 3.5, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 3.5, gw + wallH + .3, stoneC); }
+        spots.push(W(x0 * .7, z0 * .7));
+      }
+      const kh = 22, gk = addBox(0, 0, 16, 16, kh, stoneC);
+      for (const [ox, oz, th] of [[0, -7.75, 0], [0, 7.75, 0], [-7.75, 0, Math.PI / 2], [7.75, 0, Math.PI / 2]]) { const [ex, ez] = W(ox, oz); crenellate(ex, ez, s.rot + th, 16, .6, gk + kh + .3, stoneC); }
+      for (let k = 0; k < 12; k++) { const a = k / 12 * TAU, [x, z] = W(Math.cos(a) * 7.4, Math.sin(a) * 7.4); P.push({ g: BOX, c: stoneC, p: [x, gk + kh + .3, z], s: [1.4, 1.2, 1.4] }); }
+      const [bx, bz] = W(0, 0);
+      P.push({ g: CYL, c: '#5a4a3a', p: [bx, gk + kh + .3, bz], s: [1.6, 1.6, 1.6] });
+      out.beacons.push({ s, x: bx, y: gk + kh + 2.2, z: bz, lit: false });
+      s.beacon = out.beacons[out.beacons.length - 1];
+      for (let k = 0; k < 3; k++) { const hx = r.range(-R * .5, R * .5), hz = R * .45 * (k % 2 ? 1 : -1) + r.range(-3, 3); addHouse(hx, hz, face(hx, hz, 0, 0)); }
+    } else if (s.kind === 'village') {
+      const [wx, wz] = W(0, 0), g = ground(wx, wz);
+      P.push({ g: CYL, c: '#9a9286', p: [wx, g - .3, wz], s: [1.6, 1.3, 1.6] }, { g: CYL6, c: '#6b4a32', p: [wx - 1.3, g, wz], s: [.12, 3.2, .12] }, { g: CYL6, c: '#6b4a32', p: [wx + 1.3, g, wz], s: [.12, 3.2, .12] }, { g: GAB, c: r.pick(ROOFS), p: [wx, g + 3.1, wz], r: [0, s.rot, 0], s: [3.4, 1.2, 2.4] });
+      colliders.add({ x: wx, z: wz, r: 1.7, bottom: g - .3, top: g + 1, s });
+      spots.push(W(4, 0), W(-4, 3));
+      const n = r.int(6, 11);
+      for (let k = 0; k < n; k++) { const a = k / n * TAU + r.range(-.2, .2), d = r.range(12, s.r - 6), hx = Math.cos(a) * d, hz = Math.sin(a) * d; addHouse(hx, hz, face(hx, hz, 0, 0)); }
+      // dark earth paths from each door to the well, and a worn ring around it
+      for (const [dx, dz] of houses) paintPath(dx, dz, wx, wz, 2.6, DIRT);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * TAU, b = (k + 1) / 10 * TAU; paintPath(wx + Math.cos(a) * 6, wz + Math.sin(a) * 6, wx + Math.cos(b) * 6, wz + Math.sin(b) * 6, 3, DIRT); }
+      // little fenced pen
+      const [fx, fz] = W(s.r * .7, 0); spots.push([fx, fz]);
+    } else if (s.kind === 'sky') {
+      const R = s.r, [cx, cz] = W(0, 0);
+      if (!addIsland(cx, cz, s.y, R, [0, 1, 3][Math.floor(r() * 3)], s.rot, s)) {
+        P.push({ g: CYL, c: '#7fc25a', p: [cx, s.y - 1.5, cz], s: [R, 2.5, R] });
+        P.push({ g: new THREE.ConeGeometry(1, 1, 9).rotateX(Math.PI).translate(0, -.5, 0), c: '#a08c7a', p: [cx, s.y - 1.4, cz], s: [R * .98, R * 1.7, R * .98] });
+        colliders.add({ x: cx, z: cz, r: R, bottom: s.y - R * 1.6, top: s.y + 1, s, island: true });
+      }
+      // homestead islets around the city, each with a cottage and a tree; some hang on rope bridges
+      const nI = r.int(3, 5);
+      for (let k = 0; k < nI; k++) {
+        const a = k / nI * TAU + r.range(-.3, .3), Ri = r.range(7, 12), dist = R + Ri + r.range(14, 34), y = s.y + r.range(-12, 6);
+        const ix = cx + Math.cos(a) * dist, iz = cz + Math.sin(a) * dist;
+        addIsland(ix, iz, y, Ri, k % 2 ? 3 : 0, r() * TAU, s);
+        const yaw = Math.atan2(cx - ix, cz - iz);
+        addCottageAt(ix + Math.cos(a) * Ri * .2, iz + Math.sin(a) * Ri * .2, y - .55 + dome(Ri * .2, Ri), yaw, r.range(5.5, 7), r.range(5, 6.5));
+        addTreeAt(ix - Math.sin(a) * Ri * .5, iz + Math.cos(a) * Ri * .5, y - .35 + dome(Ri * .5, Ri), r);
+        r(); bridge(cx + Math.cos(a) * R * .9, cz + Math.sin(a) * R * .9, s.y, ix - Math.cos(a) * Ri * .85, iz - Math.sin(a) * Ri * .85, y);
+        spots.push([ix, iz]);
+      }
+      const nT = r.int(3, 5);
+      for (let k = 0; k < nT; k++) { const a = k / nT * TAU + r() , d = R * r.range(.15, .6); addTower(Math.cos(a) * d, Math.sin(a) * d, r.range(1.8, 3), r.range(10, 22), r.pick(SKYW), r.pick(SKYR)); }
+      for (let k = 0, nh = r.int(6, 10); k < nh; k++) { const a = k / nh * TAU + r.range(-.25, .25), d = R * r.range(.3, .78), hx = Math.cos(a) * d, hz = Math.sin(a) * d; addHouse(hx, hz, face(hx, hz, 0, 0), true); }
+      r(); r();                                                        // (was the blue waterfall wall)
+      spots.push(W(0, 0), W(R * .3, R * .3));
+    }
+    for (const [vi, v] of (cottages.length ? variantsOf(propModels.cottage) : []).entries()) for (const part of v.parts) {
+      const mine = cottages.filter(c => c.v === vi); if (!mine.length) continue;
+      const cottages_ = mine, dm = new THREE.Object3D(), geo = new THREE.BufferGeometry(); // shares the model's GPU buffers
+      for (const k in part.geo.attributes) geo.setAttribute(k, part.geo.attributes[k]);
+      geo.setIndex(part.geo.index);
+      const im = new THREE.InstancedMesh(geo, part.mat, cottages_.length);
+      let cx = 0, cz = 0, cy = 0; cottages_.forEach(c => { cx += c.x; cz += c.z; cy += c.y; }); cx /= cottages_.length; cz /= cottages_.length; cy /= cottages_.length;
+      let rad = 0;
+      cottages_.forEach((c, i) => { dm.position.set(c.x - cx, c.y - cy, c.z - cz); dm.rotation.set(0, c.yaw, 0); dm.scale.set(c.sx, c.sy, c.sz); dm.updateMatrix(); im.setMatrixAt(i, dm.matrix); rad = Math.max(rad, Math.hypot(c.x - cx, c.z - cz) + 12); });
+      im.position.set(cx, cy, cz);
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), rad + 20); // whole town, for frustum culling
+      scene.add(im); out.meshes.push(im);
+    }
+    if (!P.length) continue;
+    const m = new THREE.Mesh(mergePieces(P), mat); scene.add(m); out.meshes.push(m); s.mesh = m;
+    s.spots = spots.length ? spots : [W(0, 0)]; s.doors = houses.length ? houses : s.spots;
+    // people
+    const count = { city: r.int(24, 34), fort: r.int(7, 10), village: r.int(6, 10), sky: r.int(5, 8) }[s.kind];
+    s.humans = [];
+    for (let k = 0; k < count; k++) {
+      const home = r.pick(s.doors), role = s.kind === 'fort' ? 'guard' : (k === 0 && s.shelter ? 'keeper' : (r() < .2 ? 'farmer' : 'villager'));
+      const h = {
+        id: s.name + '#' + k, s, name: personName(r), role, x: home[0] + r.range(-2, 2), z: home[1] + r.range(-2, 2), y: 0, yaw: r() * TAU, tx: home[0], tz: home[1], state: 'idle', t: r() * 3, walk: 0, speed: r.range(1.1, 1.6),
+        look: { shirt: role === 'guard' ? '#5d6d7e' : r.pick(SHIRTS), pants: r.pick(['#3b3b4f', '#5a4632', '#2f4f6f', '#6b5b4b']), skin: r.pick(SKIN), hair: r.pick(HAIR), kid: r() < .2 }
+      };
+      if (role === 'keeper' && s.shelter) { h.x = s.shelter.x + 3; h.z = s.shelter.z; h.tx = h.x; h.tz = h.z; }
+      s.humans.push(h); out.humans.push(h);
+    }
+    out.all.push(s);
+  }
+  // wild floating islands with nobody living on them, waiting to be found
+  if (propModels.island) {
+    const r = rng(world.seed ^ 0x51a7), vs = variantsOf(propModels.island), sky = world.sites.sky, isles = world.sites.isles = [];
+    for (let tries = 0; tries < 400 && isles.length < 14; tries++) {
+      const x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8;
+      if (sky.some(s => Math.hypot(s.x - x, s.z - z) < 260) || isles.some(i => Math.hypot(i.x - x, i.z - z) < 180)) continue;
+      const R = r.range(8, 28), y = Math.max(world.heightAt(x, z) + 70 + R, 130 + r() * 110), rot = r() * TAU, k = R / 10, v = vs[Math.floor(r() * vs.length)];
+      for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
+      for (let i = 0; i < 8; i++) { const rr = R * .92 * (1 - i / 8); colliders.add({ x, z, r: rr, bottom: y - R * 1.2, top: y + .1 + .06 * R * Math.max(0, 1 - (rr / R) ** 2), island: true }); }
+      const nt = Math.round(R / 6);
+      for (let i = 0; i < nt; i++) { const a = r() * TAU, d = r() * R * .6, tm = propModels.broad; if (!tm) break; const tv = variantsOf(tm)[i % variantsOf(tm).length], sc = r.range(.9, 1.4), ro = r() * TAU;
+        for (const part of tv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x + Math.cos(a) * d, y - .35 + .06 * R * Math.max(0, 1 - (d / R) ** 2), z + Math.sin(a) * d); m.rotation.y = ro; m.scale.setScalar(sc); scene.add(m); out.meshes.push(m); } }
+      if (propModels.rock) { const a = r() * TAU, d = R * .5, rv = variantsOf(propModels.rock)[Math.floor(r() * 4) % variantsOf(propModels.rock).length];
+        for (const part of rv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x + Math.cos(a) * d, y - .3 + .06 * R * .75, z + Math.sin(a) * d); m.scale.setScalar(r.range(.8, 1.6)); scene.add(m); out.meshes.push(m); } }
+      isles.push({ x, z, y, r: R });
+    }
+  }
+  // cobblestones on the city streets and squares: strips laid on the ground, stones drawn in the shader
+  if (streets.length) {
+    const Pp = [], Cc = [], Ii = [], gh = (x, z) => Math.max(world.heightAt(x, z), .2) + .22;   // a little proud of the ground, so far-away (coarser) land does not cover it
+    const vert = (x, z) => { Pp.push(x, gh(x, z), z); const k = .9 + .2 * Math.random(); Cc.push(.56 * k, .53 * k, .5 * k); return Pp.length / 3 - 1; };
+    for (const [x0, z0, x1, z1, wd, kind] of streets) {
+      if (kind === 'square') { // a round paved square made of rings
+        const rings = 10, segs = 36, base = Pp.length / 3;
+        vert(x0, z0); for (let i = 1; i <= rings; i++) for (let k = 0; k < segs; k++) { const a = k / segs * TAU, rr = wd / 2 * i / rings; vert(x0 + Math.cos(a) * rr, z0 + Math.sin(a) * rr); }
+        for (let k = 0; k < segs; k++) Ii.push(base, base + 1 + (k + 1) % segs, base + 1 + k);
+        for (let i = 1; i < rings; i++) for (let k = 0; k < segs; k++) { const a = base + 1 + (i - 1) * segs, b = base + 1 + i * segs, k2 = (k + 1) % segs; Ii.push(a + k, a + k2, b + k, a + k2, b + k2, b + k); }
+        continue;
+      }
+      const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 2)), ux = (x1 - x0) / L, uz = (z1 - z0) / L, sx = -uz * wd / 2, sz = ux * wd / 2, base = Pp.length / 3;
+      for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; vert(x - sx, z - sz); vert(x, z); vert(x + sx, z + sz); }
+      for (let i = 0; i < n; i++) for (let j = 0; j < 2; j++) { const a = base + i * 3 + j, b = a + 3; Ii.push(a, a + 1, b, a + 1, b + 1, b); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setIndex(Ii); g.computeVertexNormals();
+    const cm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    cm.onBeforeCompile = sh => {
+      sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        { vec2 q = vWP.xz * vec2(1.7, 2.3); float row = floor(q.y); q.x += mod(row, 2.0) * 0.5 + sin(row * 1.7) * 0.2;
+          vec2 c = floor(q), f = fract(q) - 0.5; float h = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
+          float stone = smoothstep(0.5, 0.36, length(max(abs(f) - vec2(0.18, 0.12), 0.0)) + 0.32);   // rounded stones
+          diffuseColor.rgb *= mix(0.42, 0.82 + 0.3 * h, stone) * vec3(1.0 + 0.06 * (h - 0.5), 1.0, 1.0 - 0.05 * (h - 0.5)); }`);
+    };
+    const m = new THREE.Mesh(g, cm); scene.add(m); out.meshes.push(m);
+  }
+  return out;
+}
+
+// Colliders: oriented boxes {x,z,ang,hx,hz,bottom,top} or circles {x,z,r,bottom,top}.
+// Push a body (pos, radius, height) out of solids; returns highest surface under it.
+export function collide(grid, pos, rad, height, onTop) {
+  let floor = -1e9;
+  grid.query(pos.x, pos.z, rad + 30, c => {
+    const dx = pos.x - c.x, dz = pos.z - c.z;
+    if (c.r !== undefined) {
+      const d = Math.hypot(dx, dz), R = c.r + rad;
+      if (d >= R) return;
+      if (pos.y >= c.top - .6) { if (d < c.r + rad * .3 && c.top > floor) floor = c.top; return; }
+      if (pos.y + height < c.bottom) return;
+      const k = R / (d || .01); pos.x = c.x + dx * k; pos.z = c.z + dz * k;
+    } else {
+      const cs = Math.cos(c.ang), sn = Math.sin(c.ang);
+      // world -> local (inverse of rotation.y = ang)
+      let lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      const ex = c.hx + rad, ez = c.hz + rad;
+      if (Math.abs(lx) >= ex || Math.abs(lz) >= ez) return;
+      if (pos.y >= c.top - .6) { if (Math.abs(lx) < c.hx + rad * .3 && Math.abs(lz) < c.hz + rad * .3 && c.top > floor) floor = c.top; return; }
+      if (pos.y + height < c.bottom) return;
+      const px = ex - Math.abs(lx), pz = ez - Math.abs(lz);
+      if (px < pz) lx = Math.sign(lx || 1) * ex; else lz = Math.sign(lz || 1) * ez;
+      pos.x = c.x + lx * cs + lz * sn; pos.z = c.z - lx * sn + lz * cs;
+      if (onTop) onTop(c);
+    }
+  });
+  return floor;
+}

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Dragon game</title>
+<meta name="claude:search" content="A 3D open-world dragon game for kids that runs in the browser. Design a dragon from mix-and-match parts inside its egg, hatch, grow from hatchling to glider to flyer, and explore a huge new world each game with mountains, rivers, volcanoes, cities, fortresses and sky cities. Talk to humans, take jobs and give rides, earn breath powers, and win nest spots from rival dragons in races and roaring contests. Touch controls for tablets and phones, keyboard on computers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<div id="load"><div><b id="loadT">Warming up your egg…</b><div class="lbar"><i id="loadB"></i></div><small id="loadS"></small></div></div>
+
+<div id="custom">
+  <div id="cTop"><h1>Hatch your dragon</h1><p>Mix and match parts. Each part changes how your dragon lives. Shown fully grown.</p><button class="soft" id="cContinue" hidden>Continue my dragon</button></div>
+  <div id="panel">
+    <div class="tot">
+      <span>Land</span><div class="bar"><b id="tL" style="background:var(--land)"></b></div><span id="nL">0</span>
+      <span>Air</span><div class="bar"><b id="tA" style="background:var(--air)"></b></div><span id="nA">0</span>
+      <span>Water</span><div class="bar"><b id="tW" style="background:var(--wat)"></b></div><span id="nW">0</span>
+    </div>
+    <p id="life"></p>
+    <div id="tabs"></div>
+    <div id="opts"></div>
+    <button id="hatch">Hatch in a new world!</button>
+    <button class="soft" id="hatchNew" hidden>Hatch in a brand-new world instead</button>
+  </div>
+</div>
+
+<div id="hud">
+  <div id="touch"></div>
+  <div id="meters">
+    <div id="stage">Hatchling</div>
+    <div class="m"><span>Food</span><i><b id="mFood" style="background:#ff9a3c"></b></i></div>
+    <div class="m"><span>Health</span><i><b id="mHealth" style="background:#ff5d7a"></b></i></div>
+    <div class="m"><span>Grow</span><i><b id="mGrow" style="background:#4cc26a"></b></i></div>
+    <div class="m" id="oxyRow" style="display:none"><span>Air</span><i><b id="mOxy" style="background:#7fe0ff"></b></i></div>
+    <div id="carry"></div>
+  </div>
+  <div id="topr"><button class="pill" id="bNest">Back to nest</button><button class="pill" id="bMenu">Menu</button></div>
+  <div id="where"><canvas id="mini" width="132" height="132" aria-label="Map. Tap to open the big map"></canvas><span id="biome">Meadow</span><span id="comfort"></span><span id="alt"></span><span id="quest"></span></div>
+  <div id="toast"></div>
+  <div id="contest"><b id="cName"></b><span id="cTime"></span><div id="cScore"></div></div>
+  <button id="roarBtn">ROAR!</button>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="btns">
+    <button class="ab" id="bPower" aria-label="Change breath power">⇄</button>
+    <button class="ab" id="bBreath">Breath</button>
+    <button class="ab" id="bGrab">Grab</button>
+    <button class="ab" id="bJump"><span>Jump</span><i id="jk"></i></button>
+  </div>
+  <div id="powers"></div>
+</div>
+
+<div class="ov" id="ovMenu"><div class="card">
+  <h2>Menu</h2>
+  <p id="worldNo"></p>
+  <div class="row">
+    <button class="big" id="mClose">Keep playing</button>
+    <button class="soft" id="mMap">Big map</button>
+    <button class="soft" id="mBuild">Build a nest right here</button>
+    <button class="soft" id="mGrowUp">Grow up now (test)</button>
+    <button class="soft" id="mRefill">Fill food and water (test)</button>
+    <button class="soft" id="mQuality">Graphics: auto</button>
+    <button class="soft" id="mNewWorld">New world, same dragon</button>
+    <button class="soft" id="mNewEgg">Design a new egg</button>
+  </div>
+  <div id="nestInfo" class="note"></div>
+  <div class="keys"><b>Touch:</b> left side is the stick; let go and touch it again quickly to sprint. Tap Jump to hop. Hold Jump to run, swim fast or flap. While holding Jump, drag it up to rise, down to dive, sideways to sidestep. Drag the right side of the screen to look around. Grab eats, climbs, talks and picks things up.<br><b>Keyboard:</b> WASD move (tap a direction twice quickly to sprint), Space jump (hold), Up/Down arrows rise and dive, Q/E sidestep, Left/Right arrows turn the camera, G grab, F breath, R change breath, M map.</div>
+</div></div>
+
+<div class="ov" id="ovNest"><div class="card">
+  <h2>Back to the nest?</h2>
+  <p>You'll start over as a hatchling with the same design. Your friends and the treasures at your nest stay safe.</p>
+  <div class="row"><button class="big" id="nYes">Yes, go home</button><button class="soft" id="nNo">Keep playing</button></div>
+</div></div>
+
+<div class="ov" id="ovDead"><div class="card">
+  <h2>Time for a long nap</h2>
+  <p id="deadWhy"></p>
+  <p>A new hatchling with your design is waking up at the nest. Anything you were carrying is waiting where you fell.</p>
+  <div class="row"><button class="big" id="dAgain">Hatch again</button></div>
+</div></div>
+
+<div class="ov" id="ovTalk"><div class="card">
+  <h2 id="tName"></h2>
+  <p id="tBond" class="note"></p>
+  <p id="tText"></p>
+  <div class="row" id="tOpts"></div>
+</div></div>
+
+<div class="ov" id="ovMap"><div class="card wide">
+  <h2 id="mapTitle">Map</h2>
+  <canvas id="bigMap" width="512" height="512"></canvas>
+  <p class="note">Yellow arrow: you. Gold ring: your nest. Red: cities. Purple: fortresses. Orange: villages. White: sky cities. Black: rival nest spots. Stars: breath power places.</p>
+  <div class="row"><button class="big" id="mapClose">Close</button></div>
+</div></div>
+
+<script src="vendor/three.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

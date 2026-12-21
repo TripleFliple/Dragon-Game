@@ -1,0 +1,118 @@
+// Humans who live in the settlements: simple daily wandering, reactions to
+// the dragon, talking, jobs (quests), rides, bonds and dragon shelters.
+// Rendered with a handful of InstancedMeshes; only people near the camera
+// are drawn or simulated.
+
+import { TAU, clamp, angLerp, rng } from './core.js';
+import { makeHumanGeometries } from './models.js';
+const THREE = window.THREE;
+
+export class Humans {
+  constructor(game, list, max) {
+    this.g = game; this.list = list; this.max = max;
+    const geo = makeHumanGeometries(), mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mk = gg => { const m = new THREE.InstancedMesh(gg, mat, max); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.setColorAt(0, new THREE.Color()); m.count = 0; game.scene.add(m); return m; };
+    this.parts = { body: mk(geo.body), head: mk(geo.head), hair: mk(geo.hair), legL: mk(geo.leg), legR: mk(geo.leg), armL: mk(geo.arm), armR: mk(geo.arm) };
+    this.m = new THREE.Matrix4(); this.l = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); this.v = new THREE.Vector3(); this.sc = new THREE.Vector3(); this.c = new THREE.Color();
+    this.rider = null;
+  }
+  groundY(h) { if (h.s.kind === 'sky') { const f = !h.onSky ? this.skyFloor(h.x, h.z, h.s.y + 10, 30) : this.skyFloor(h.x, h.z, h.y); if (f > -1e8) h.onSky = true; return f > -1e8 ? f : (h.onSky ? h.y : h.s.y + 1); } return Math.max(this.g.world.heightAt(h.x, h.z), this.g.world.waterAt(h.x, h.z)); }
+  // in the sky, people walk only on island tops and bridges: the highest of those under x,z near their height (none = the edge)
+  skyFloor(x, z, y, below = 6) {
+    let floor = -1e9;
+    this.g.colliders.query(x, z, 40, c => {
+      if (c.top > y + 3 || c.top < y - below) return;
+      if (c.r !== undefined) { if (Math.hypot(x - c.x, z - c.z) < c.r - .4 && c.top > floor) floor = c.top; return; }
+      if (!(c.hz <= 1.4)) return;  // houses are not floors; bridge planks are narrow
+      const cs = Math.cos(c.ang), sn = Math.sin(c.ang), dx = x - c.x, dz = z - c.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+      if (Math.abs(lx) < c.hx && Math.abs(lz) < c.hz - .3 && c.top > floor) floor = c.top;
+    });
+    return floor;
+  }
+  update(dt) {
+    const P = this.g.P, cam = this.g.cam.position, bonds = this.g.save.bonds;
+    let n = 0;
+    const draw = [];
+    for (const h of this.list) {
+      const dc = Math.hypot(h.x - cam.x, h.z - cam.z);
+      if (h === this.rider) { draw.push(h); continue; }
+      if (dc > 230) continue;
+      const dx = P.pos.x - h.x, dz = P.pos.z - h.z, dd = Math.hypot(dx, dz), bond = bonds[h.s.name] || 0;
+      h.near = dd;
+      if (h.state === 'talk') { h.yaw = angLerp(h.yaw, Math.atan2(dx, dz), .2); h.walk = 0; }
+      else if (dd < 9 && Math.abs(P.pos.y - h.y) < 6) {
+        // react to the dragon
+        h.yaw = angLerp(h.yaw, Math.atan2(dx, dz), 1 - Math.exp(-dt * 5));
+        h.wave = bond >= 1 || h.look.kid;
+        if (!h.wave && P.size > 1 && dd < 5) { h.x -= dx / dd * dt * 1.2; h.z -= dz / dd * dt * 1.2; h.walk += dt * 6; } else h.walk = 0;
+      } else {
+        h.wave = false;
+        if (h.state === 'idle') { h.t -= dt; h.walk = 0; if (h.t <= 0) { const s = h.s, r = Math.random(); let p; if (h.role === 'keeper' && s.shelter) p = [s.shelter.x + (Math.random() - .5) * 10, s.shelter.z + (Math.random() - .5) * 6]; else if (h.role === 'farmer' && s.kind !== 'sky' && s.kind !== 'fort') { const a = Math.random() * TAU, d = s.r + 20 + Math.random() * 50; p = [s.x + Math.cos(a) * d, s.z + Math.sin(a) * d]; } else p = r < .5 ? s.spots[Math.floor(Math.random() * s.spots.length)] : s.doors[Math.floor(Math.random() * s.doors.length)]; h.tx = p[0] + (Math.random() - .5) * 3; h.tz = p[1] + (Math.random() - .5) * 3; h.state = 'walk'; } }
+        else if (h.state === 'walk') {
+          const tx = h.tx - h.x, tz = h.tz - h.z, d = Math.hypot(tx, tz);
+          if (d < .6) { h.state = 'idle'; h.t = 2 + Math.random() * 6; }
+          else {
+            h.yaw = angLerp(h.yaw, Math.atan2(tx, tz), 1 - Math.exp(-dt * 6)); const sp = h.speed * (h.look.kid ? 1.2 : 1);
+            const nx = h.x + Math.sin(h.yaw) * sp * dt, nz = h.z + Math.cos(h.yaw) * sp * dt;
+            if (h.s.kind === 'sky' && this.skyFloor(nx + Math.sin(h.yaw) * .6, nz + Math.cos(h.yaw) * .6, h.y ?? h.s.y) < -1e8) { h.state = 'idle'; h.t = 1 + Math.random() * 3; } // the edge: turn back
+            else { h.x = nx; h.z = nz; h.walk += dt * sp * 4.5; }
+          }
+        }
+      }
+      h.y = this.groundY(h);
+      if (dc < 170) draw.push(h);
+    }
+    draw.sort((a, b) => (a.near || 0) - (b.near || 0));
+    for (const h of draw) { if (n >= this.max) break; this.writeInstance(n++, h); }
+    for (const k in this.parts) { const m = this.parts[k]; m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  }
+  writeInstance(i, h) {
+    const { m, l, q, e, v, sc, c } = this, P = this.parts, kid = h.look.kid ? .72 : 1;
+    let x = h.x, y = h.y, z = h.z, yaw = h.yaw, sit = false;
+    if (h === this.rider) { const R = this.g.P; const sz = R.size; x = R.pos.x - Math.sin(R.yaw) * .1 * sz; z = R.pos.z - Math.cos(R.yaw) * .1 * sz; y = R.pos.y + 1.05 * sz - .55; yaw = R.yaw; sit = true;
+      const seat = this.g.dragon && this.g.dragon.seat; if (seat) { seat.updateWorldMatrix(true, false); const p = seat.getWorldPosition(this.seatPos || (this.seatPos = new THREE.Vector3())); x = p.x; y = p.y - .60; z = p.z; } }
+    e.set(0, yaw, 0); q.setFromEuler(e); m.compose(v.set(x, y, z), q, sc.set(kid, kid, kid));
+    const set = (mesh, mat, col) => { mesh.setMatrixAt(i, mat); mesh.setColorAt(i, c.set(col)); };
+    set(P.body, m, h.look.shirt); set(P.head, m, h.look.skin); set(P.hair, m, h.look.hair);
+    const sw = Math.sin(h.walk) * .6;
+    for (const [mesh, side, leg] of [[P.legL, -1, true], [P.legR, 1, true], [P.armL, -1, false], [P.armR, 1, false]]) {
+      let rx = leg ? sw * side : -sw * side * .8, rz = 0;
+      if (leg && sit) { rx = -1.3; rz = side * .5; }
+      if (!leg && h.wave && side > 0) { rx = 0; rz = 2.6 + Math.sin(this.g.T * 9) * .35; }
+      if (!leg && h.state === 'talk' && side > 0) { rx = -.6 + Math.sin(this.g.T * 4) * .3; }
+      e.set(rx, 0, rz); q.setFromEuler(e); l.compose(v.set(side * (leg ? .1 : .27), leg ? .62 : 1.18, 0), q, sc.set(1, 1, 1));
+      set(mesh, l.premultiply(m), leg ? h.look.pants : h.look.shirt);
+    }
+  }
+  nearest(pos, r) { let best = null, bd = r; for (const h of this.list) { if (h === this.rider) continue; const d = Math.hypot(h.x - pos.x, h.z - pos.z); if (d < bd && Math.abs(h.y - pos.y) < 4) { bd = d; best = h; } } return best; }
+}
+
+// ---------- jobs ----------
+const QUEST_TEXT = {
+  hunt: (q) => `Our stores are low. Could you catch ${q.need} ${q.what}? Come back to ${q.from} when you're done.`,
+  fetch: (q) => `I lost my ${q.item} out past ${q.from}. There's a sparkle where it fell. Could you bring it back?`,
+  ride: (q) => `I need to visit ${q.to}. Could I ride on your back?`,
+  beacon: (q) => `The beacon on top of ${q.from} went out. A dragon with fire breath could light it!`,
+  water: (q) => `The fields around ${q.from} are so dry. A dragon with water breath could help them grow!`
+};
+const ITEMS = ['lucky bell', 'silver spoon', 'storybook', 'red scarf', 'toy boat', 'music box', 'kite'];
+export function makeQuest(game, h) {
+  const s = h.s, r = rng(Math.floor(game.T * 1000) ^ s.x), others = game.world.allSettlements().filter(o => o !== s && o.kind !== 'sky');
+  const opts = ['hunt', 'fetch'];
+  if (game.S.stage >= 1 && s.kind !== 'sky') opts.push('ride', 'ride');
+  if (s.kind === 'fort' && s.beacon && !s.beacon.lit) opts.push('beacon', 'beacon');
+  if ((s.kind === 'village' || s.kind === 'city')) opts.push('water');
+  const type = r.pick(opts), q = { type, from: s.name, giver: h.id, need: 0, have: 0 };
+  if (type === 'hunt') { const fish = r() < .5; q.what = fish ? 'fish' : 'puffhoppers'; q.kind = fish ? 'fish' : 'land'; q.need = r.int(2, 4); }
+  if (type === 'fetch') {
+    q.item = r.pick(ITEMS);
+    for (let k = 0; k < 60; k++) { const a = r() * TAU, d = s.r + r.range(60, 200), x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d, g = game.world.heightAt(x, z); if (g > 1 && g < 120) { q.x = x; q.z = z; q.y = g + .5; break; } }
+    if (q.x === undefined) { q.x = s.x + s.r + 40; q.z = s.z; q.y = game.world.heightAt(q.x, q.z) + .5; }
+  }
+  if (type === 'ride') { const to = others.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[r.int(0, Math.min(2, others.length - 1))]; q.to = to.name; q.tx = to.x; q.tz = to.z; q.tr = to.r; }
+  if (type === 'water') { const a = r() * TAU, d = s.r + 40; q.x = s.x + Math.cos(a) * d; q.z = s.z + Math.sin(a) * d; q.y = game.world.heightAt(q.x, q.z); }
+  if (type === 'beacon') { q.x = s.beacon.x; q.y = s.beacon.y; q.z = s.beacon.z; }
+  q.text = QUEST_TEXT[type](q);
+  return q;
+}
+export const BOND_NAMES = ['Strangers', 'Friends', 'Trusted friends', 'Dragon partners', 'Guardian of the town'];

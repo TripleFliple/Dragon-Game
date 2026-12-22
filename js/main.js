@@ -506,7 +506,7 @@ function stepGame(dt) {
   else if (b === 'forest' || b === 'meadow') weather.set(0, wet ? .5 : 0);
   else if (b === 'desert') weather.set(2, wet ? .6 : 0);
   else weather.set(weather.kind, 0);
-  if (inStorm > .3 && Math.random() < dt * .5) { flash = 1; setTimeout(() => game.sound(60, .6, 'sawtooth', .05), 300); }
+  if (inStorm > .3 && Math.random() < dt * .5) { flash = 1; } // thunder sound removed until we have a real recording
   flash = Math.max(0, flash - dt * 4);
   // save now and then
   saveT -= dt; if (saveT <= 0) { saveT = 8; saveNow(); }

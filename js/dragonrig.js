@@ -9,7 +9,7 @@
 // tip, local Z+ turns it the same way as a positive yaw (left). Wings: X+ lifts either wing, Z sweeps
 // it back as +Z on the left and -Z on the right (measured), and +Y on the left turns the leading edge down. Legs: X+ swings the leg forward.
 
-import { COLORS, BELLY, PAINTS, BELLY_PAINTS } from './config.js';
+import { COLORS, BELLY, PAINTS, BELLY_PAINTS, bodyPaint, bodyHex, bellyHex } from './config.js';
 const THREE = window.THREE;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -43,7 +43,7 @@ vec3 dragonPaint(vec3 m){float b=2.*pow(m.b,2.2);float mouth=smoothstep(.72,.92,
  return pow(clamp(c,0.,1.),vec3(1./2.2));}
 `;
 function painted(m, d) {
-  const p = PAINTS[d.color] || PAINTS[0], u = { pDeep: { value: lin(p[0]) }, pMain: { value: lin(p[1]) }, pLight: { value: lin(p[2]) }, pBelly: { value: lin(BELLY_PAINTS[d.belly] || BELLY_PAINTS[0]) } };
+  const p = bodyPaint(d), u = { pDeep: { value: lin(p[0]) }, pMain: { value: lin(p[1]) }, pLight: { value: lin(p[2]) }, pBelly: { value: lin(d.bellyCustom || BELLY_PAINTS[d.belly] || BELLY_PAINTS[0]) } };
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + PAINT_GLSL)
@@ -76,7 +76,7 @@ export function dragonFromRig(gltf, d) {
   const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.add(root);
   const B = {}; root.traverse(o => { if (o.isBone) { B[o.name] = o; o.userData.rest = o.quaternion.clone(); o.userData.restP = o.position.clone(); } });
   const mats = [];
-  const main = new THREE.Color(COLORS[d.color]), bel = new THREE.Color(BELLY[d.belly]);
+  const main = new THREE.Color(bodyHex(d)), bel = new THREE.Color(bellyHex(d));
   root.traverse(o => {
     if (!o.isMesh) return;
     if (o.name.startsWith('DragonHorns_') || (o.parent && o.parent.name.startsWith('DragonHorns_'))) o.visible = (o.name.startsWith('DragonHorns_') ? o.name : o.parent.name) === 'DragonHorns_' + d.horns;

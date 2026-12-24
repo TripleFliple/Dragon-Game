@@ -206,7 +206,7 @@ export class Player {
     if (S.food <= 0 || S.water <= 0) { S.health -= 2.5 * dt; S.lastHurt = S.food <= 0 ? 'food' : 'water'; g.hint('starve' + S.lastHurt, S.lastHurt === 'food' ? 'So hungry! Find food fast' : 'So thirsty! Find water fast', 2.5); }
     else if (S.oxy <= 0) { S.health -= 12 * dt; S.lastHurt = 'oxy'; }
     else if (S.food > 50 && S.water > 50) S.health = Math.min(100, S.health + 3 * dt);
-    if (S.food < 25) g.hint('lowfood', 'Getting hungry. Look for fruit, puffhoppers or fish', 2.5);
+    if (S.food < 25) g.hint('lowfood', 'Getting hungry. Look for fruit, small animals or fish', 2.5);
     if (S.stage < 2 && S.food > 40 && S.water > 40) S.growth += 1.2 * dt;
     if (S.stage < 2 && S.growth >= 100) this.growUp();
     if (S.health <= 0) this.die();

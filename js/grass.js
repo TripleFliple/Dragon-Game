@@ -46,7 +46,7 @@ export class Grass {
           transformed.x += s * .16 * ht * ht; transformed.z += s * .09 * ht * ht;`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vHt;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .78 + .4 * vHt;').replace(/gl_FrontFacing/g, 'true'); // both blade sides lit like the ground
+        .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= .78 + .4 * vHt; { float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15)); diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, .72) * vec3(1.02, 1., .96); }').replace(/gl_FrontFacing/g, 'true'); // both blade sides lit like the ground
     };
     this.mesh = new THREE.InstancedMesh(tuftGeometry(), mat, this.side * this.side);
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.side * this.side * 3), 3);

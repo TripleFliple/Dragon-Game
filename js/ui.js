@@ -2,7 +2,7 @@
 // talking to humans, contests and the breath power picker.
 
 import { TAU, clamp } from './core.js';
-import { PARTS, COLORS, BELLY, COLOR_NAMES, BIOMES, POWERS, STAGES } from './config.js';
+import { PARTS, COLORS, BELLY, COLOR_NAMES, BIOMES, POWERS, STAGES, hexToHsl, hslToHex } from './config.js';
 import { partOf, totals, S, P } from './player.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,7 +14,8 @@ export class UI {
     $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; this.tab = b.dataset.t; this.renderTabs(); this.renderOpts(); game.sound(700, .06, 'triangle', .04); });
     $('opts').addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const d = game.save.design; let cat = this.tab;
-      if (b.dataset.c !== undefined) { d.color = +b.dataset.c; cat = null; } else if (b.dataset.b !== undefined) { d.belly = +b.dataset.b; cat = null; } else d[this.tab] = b.dataset.o;
+      if (b.dataset.wt) { this.wheelFor = b.dataset.wt; this.renderOpts(); return; }
+      if (b.dataset.c !== undefined) { d.color = +b.dataset.c; delete d.custom; cat = null; } else if (b.dataset.b !== undefined) { d.belly = +b.dataset.b; delete d.bellyCustom; cat = null; } else d[this.tab] = b.dataset.o;
       game.designChanged(cat); game.sound(cat ? 440 + Math.random() * 200 : 900, .15, 'sine', .07); this.renderOpts(); this.renderTotals();
     });
     // with a saved world, the big button hatches the new egg at the old nest in the SAME world
@@ -28,6 +29,8 @@ export class UI {
     $('mRefill').addEventListener('click', () => { S.food = S.water = S.health = 100; this.close('ovMenu'); });
     $('mBuild').addEventListener('click', () => { this.close('ovMenu'); game.buildNestHere(); });
     $('mQuality').addEventListener('click', () => { game.cycleQuality(); this.openMenu(); });
+    document.body.classList.toggle('swapped', !!game.save.swap);
+    $('mSwap').addEventListener('click', () => { game.save.swap = !game.save.swap; document.body.classList.toggle('swapped', game.save.swap); game.saveNow && game.saveNow(); this.openMenu(); });
     $('mNewWorld').addEventListener('click', () => { this.close('ovMenu'); game.newWorld(); });
     $('mNewEgg').addEventListener('click', () => { this.close('ovMenu'); game.startCustomizer(); });
     $('bNest').addEventListener('click', () => this.open('ovNest'));
@@ -41,6 +44,31 @@ export class UI {
     $('tOpts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const f = this.talkFns[+b.dataset.i]; f && f(); });
   }
   open(id) { $(id).style.display = 'grid'; this.g.paused = true; }
+  // the colour wheel: any colour for the body or the belly (angle = colour, distance from the middle = how strong, slider = light or dark)
+  wheelHtml(d) {
+    const f = this.wheelFor || 'body', cur = f === 'body' ? d.custom : d.bellyCustom, l = cur ? Math.round(hexToHsl(cur)[2] * 100) : 50;
+    return `<div class="wheelbox"><h3 style="margin:0;font-size:15px">Colour wheel</h3><div class="wt"><button data-wt="body" class="${f === 'body' ? 'on' : ''}">Body</button><button data-wt="belly" class="${f === 'belly' ? 'on' : ''}">Belly</button></div>
+      <canvas id="wheel" width="190" height="190" aria-label="Colour wheel"></canvas><input id="wheelV" type="range" min="15" max="85" value="${l}" aria-label="Light or dark"></div>`;
+  }
+  wireWheel() {
+    const D = () => this.g.save.design;   // the design object is replaced on every change: always use the current one
+    const cv = $('wheel'), sl = $('wheelV'); if (!cv) return; const c = cv.getContext('2d'), R = 95, f = this.wheelFor || 'body', game = this.g;
+    const draw = () => {
+      const L = +sl.value / 100, img = c.createImageData(190, 190);
+      for (let y = 0; y < 190; y++) for (let x = 0; x < 190; x++) { const dx = x - R, dy = y - R, r = Math.hypot(dx, dy) / R; if (r > 1) continue; const hex = hslToHex((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, r, L), n = parseInt(hex.slice(1), 16), i = (y * 190 + x) * 4; img.data[i] = n >> 16 & 255; img.data[i + 1] = n >> 8 & 255; img.data[i + 2] = n & 255; img.data[i + 3] = 255; }
+      c.putImageData(img, 0, 0);
+      const cur = f === 'body' ? D().custom : D().bellyCustom;
+      if (cur) { const [h, s] = hexToHsl(cur), a = h * Math.PI / 180; c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(R + Math.cos(a) * s * R, R + Math.sin(a) * s * R, 8, 0, Math.PI * 2); c.stroke(); c.strokeStyle = '#0006'; c.lineWidth = 1; c.stroke(); }
+    };
+    let last = 0;
+    const pick = e => { const b = cv.getBoundingClientRect(), x = (e.clientX - b.left) * 190 / b.width - R, y = (e.clientY - b.top) * 190 / b.height - R, r = Math.min(1, Math.hypot(x, y) / R);
+      const hex = hslToHex((Math.atan2(y, x) * 180 / Math.PI + 360) % 360, r, +sl.value / 100); if (f === 'body') D().custom = hex; else D().bellyCustom = hex;
+      draw(); const now = performance.now(); if (now - last > 120) { last = now; game.designChanged(null); } };
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.setPointerCapture(e.pointerId); pick(e); cv.onpointermove = pick; });
+    cv.addEventListener('pointerup', () => { cv.onpointermove = null; game.designChanged(null); this.renderTotals(); document.querySelectorAll(f === 'body' ? '.sw.on[data-c]' : '.sw.on[data-b]').forEach(b => b.classList.remove('on')); });
+    sl.addEventListener('input', () => { const cur = f === 'body' ? D().custom : D().bellyCustom; draw(); if (cur) { const [h, s] = hexToHsl(cur), hex = hslToHex(h, s, +sl.value / 100); if (f === 'body') D().custom = hex; else D().bellyCustom = hex; game.designChanged(null); } });
+    draw();
+  }
   close(id) { $(id).style.display = 'none'; this.g.paused = ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap'].some(k => $(k).style.display === 'grid'); }
   closeAll() { ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap'].forEach(k => $(k).style.display = 'none'); this.g.paused = false; }
   toast(msg, d = 2.6) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; this.toastT = d; }
@@ -53,7 +81,7 @@ export class UI {
   renderTabs() { $('tabs').innerHTML = PARTS.map(p => `<button data-t="${p.k}" class="${p.k === this.tab ? 'on' : ''}">${p.label}</button>`).join(''); }
   renderOpts() {
     const d = this.g.save.design;
-    if (this.tab === 'color') { $('opts').innerHTML = `<div class="sws"><h3>Body</h3>${COLORS.map((c, i) => `<button class="sw ${i === d.color ? 'on' : ''}" data-c="${i}" style="background:${c}" title="${COLOR_NAMES[i] || ''}" aria-label="Body color ${COLOR_NAMES[i] || i + 1}"></button>`).join('')}</div><div class="sws"><h3>Belly</h3>${BELLY.map((c, i) => `<button class="sw ${i === d.belly ? 'on' : ''}" data-b="${i}" style="background:${c}" aria-label="Belly color ${i + 1}"></button>`).join('')}</div>`; return; }
+    if (this.tab === 'color') { $('opts').innerHTML = `<div class="sws"><h3>Body</h3>${COLORS.map((c, i) => `<button class="sw ${i === d.color && !d.custom ? 'on' : ''}" data-c="${i}" style="background:${c}" title="${COLOR_NAMES[i] || ''}" aria-label="Body color ${COLOR_NAMES[i] || i + 1}"></button>`).join('')}</div><div class="sws"><h3>Belly</h3>${BELLY.map((c, i) => `<button class="sw ${i === d.belly && !d.bellyCustom ? 'on' : ''}" data-b="${i}" style="background:${c}" aria-label="Belly color ${i + 1}"></button>`).join('')}</div>` + this.wheelHtml(d); this.wireWheel(); return; }
     const p = PARTS.find(q => q.k === this.tab);
     $('opts').innerHTML = p.opts.map(o => `<button class="opt ${d[p.k] === o.id ? 'on' : ''}" data-o="${o.id}"><strong>${o.name}</strong><small>${o.note}</small><div class="chips">${this.chips(o.s)}</div></button>`).join('');
   }
@@ -71,6 +99,7 @@ export class UI {
   openMenu() {
     const g = this.g, s = g.save;
     $('worldNo').textContent = `World #${s.seed}. Every new world is different.`;
+    $('mSwap').textContent = s.swap ? 'Stick on the right (tap to swap)' : 'Stick on the left (tap to swap)';
     $('mQuality').textContent = 'Graphics: ' + (s.quality || 'auto') + (s.quality === 'auto' || !s.quality ? ` (${g.qName})` : '');
     const stored = (s.stored || []).length, bonds = Object.entries(s.bonds || {}).filter(([, v]) => v > 0).length;
     $('nestInfo').textContent = `Treasures at your nest: ${stored}. Towns that know you: ${bonds}. Breath powers: ${(s.powers || ['puff']).map(p => POWERS[p].name).join(', ')}. Nest spots won: ${(s.territories || []).length}.`;

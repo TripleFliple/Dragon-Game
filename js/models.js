@@ -12,7 +12,7 @@
 // tail_fin, horns_crown, cover_fur. Only the chosen ones stay visible.
 // Materials named 'main' and 'belly' get the player's colors.
 
-import { COLORS, BELLY, ASSETS } from './config.js';
+import { COLORS, BELLY, ASSETS, bodyHex, bellyHex } from './config.js';
 import { isRigDragon, dragonFromRig, animRig } from './dragonrig.js';
 const THREE = window.THREE;
 const V3 = THREE.Vector3;
@@ -179,7 +179,7 @@ export const FRUIT_COLOR = { broad: '#ff4d5a', pine: '#6a6dff', jungle: '#ffb02e
 // ---------- dragon (placeholder procedural model) ----------
 export function makeDragon(d) {
   if (loaded.dragonBase) return isRigDragon(loaded.dragonBase) ? dragonFromRig(loaded.dragonBase, d) : dragonFromGLTF(loaded.dragonBase, d);
-  const cov = d.cover, main = COLORS[d.color] || COLORS[0], bel = BELLY[d.belly] || BELLY[0];
+  const cov = d.cover, main = bodyHex(d), bel = bellyHex(d);
   const mo = { roughness: cov === 'slick' ? .25 : cov === 'fur' ? 1 : cov === 'feathers' ? .85 : .45, metalness: cov === 'scales' ? .25 : 0, flatShading: cov === 'scales' };
   const DS = { side: THREE.DoubleSide };
   const mMain = M(main, mo), mBelly = M(bel, mo), mDark = M(shade(main, -.17), mo), mLight = M(shade(main, .16), mo);
@@ -296,11 +296,54 @@ export function makeHumanGeometries() {
   return { body, head, hair, leg, arm };
 }
 
+// ---------- villagers made from parts (models/people: built by people_game.py) ----------
+// Each part has per-vertex detail colour and three tint weights (skin, main, accent); the material
+// mixes in each villager's own colours, so one material and a few meshes draw everyone.
+export const peopleParts = { ready: false, geo: {}, meta: null };
+export const animalParts = { ready: false, geo: {}, meta: null };
+async function loadPack(base, into, mirror) {
+  try {
+    const [meta, buf] = await Promise.all([fetch(base + '.json').then(r => r.json()), fetch(base + '.bin').then(r => r.arrayBuffer())]);
+    for (const [nm, d] of Object.entries(meta.parts)) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(buf, d.p, d.verts * 3), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf, d.n, d.verts * 3), 3, true));
+      g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(buf, d.c, d.verts * 3), 3, true));
+      g.setAttribute('tw', new THREE.BufferAttribute(new Uint8Array(buf, d.w, d.verts * 3), 3, true));
+      g.setIndex(new THREE.BufferAttribute(d.i32 ? new Uint32Array(buf, d.i, d.tris * 3) : new Uint16Array(buf, d.i, d.tris * 3), 1));
+      into.geo[nm] = g;
+      if (mirror && mirror.test(nm)) into.geo[nm + ':R'] = mirrorX(g);   // the other side
+    }
+    into.meta = meta; into.ready = true;
+  } catch (e) { console.warn('Models missing: ' + base + ', using simple shapes', e); }
+}
+export const loadPeople = () => loadPack('models/people/people', peopleParts, /^(arm|leg)_/);
+export const loadAnimals = () => loadPack('models/animals/animals', animalParts, null);
+function mirrorX(g) {
+  const m = new THREE.BufferGeometry(), p = g.attributes.position.array.slice(), n = g.attributes.normal.array.slice(), ix = g.index.array.slice();
+  for (let i = 0; i < p.length; i += 3) { p[i] = -p[i]; n[i] = -n[i]; }
+  for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
+  m.setAttribute('position', new THREE.BufferAttribute(p, 3)); m.setAttribute('normal', new THREE.BufferAttribute(n, 3, true));
+  m.setAttribute('color', g.attributes.color); m.setAttribute('tw', g.attributes.tw); m.setIndex(new THREE.BufferAttribute(ix, 1));
+  return m;
+}
+export function makePeopleMaterial() {
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const k = (peopleParts.meta && peopleParts.meta.colourScale || 1).toFixed(3);
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 tw;\nattribute vec3 iSkin;\nattribute vec3 iMain;\nattribute vec3 iAcc;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\n  vColor.xyz *= ' + k + ' * (tw.x * iSkin + tw.y * iMain + tw.z * iAcc + vec3(max(0.0, 1.0 - tw.x - tw.y - tw.z)));');
+  };
+  return m;
+}
+
 // ---------- optional glTF assets ----------
 const loaded = {};
 let loaderPromise = null;
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
 export async function loadAssets() {
+  await Promise.all([loadPeople(), loadAnimals()]);
   const props = Object.entries(ASSETS.props || {}).concat(Object.entries(ASSETS.buildings || {})).filter(([, url]) => url);
   // drawings made by Make 3D Models (models/drawings/list.json); missing list = no drawings yet
   let drawings = [];
@@ -598,7 +641,7 @@ function dragonFromGLTF(gltf, d) {
   const want = new Set(['wings_' + d.wings, 'legs_' + d.legs, 'tail_' + d.tail, 'horns_' + d.horns, 'cover_' + d.cover]);
   root.traverse(o => {
     const m = /^(wings|legs|tail|horns|cover)_(\w+)$/.exec(o.name); if (m) { o.visible = want.has(o.name); if (o.visible) R.parts[m[1]].push(o); }
-    if (o.isMesh) { o.material = o.material.clone(); R.mats.push(o.material); if (o.material.name === 'main') o.material.color.set(COLORS[d.color]); if (o.material.name === 'belly') o.material.color.set(BELLY[d.belly]); }
+    if (o.isMesh) { o.material = o.material.clone(); R.mats.push(o.material); if (o.material.name === 'main') o.material.color.set(bodyHex(d)); if (o.material.name === 'belly') o.material.color.set(bellyHex(d)); }
   });
   return R;
 }

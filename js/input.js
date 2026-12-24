@@ -15,7 +15,8 @@ export function initInput(game) {
   const ptr = {}, joyEl = $('joy'), knob = $('knob'), touch = $('touch');
   touch.addEventListener('pointerdown', e => {
     e.preventDefault(); touch.setPointerCapture(e.pointerId);
-    if (e.clientX < innerWidth * .45 && !Object.values(ptr).some(p => p.role === 'joy')) { ctrl.dblSprint = performance.now() - lastJoyEnd < 330; ptr[e.pointerId] = { role: 'joy', x: e.clientX, y: e.clientY }; joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px'; joyEl.classList.add('act'); }
+    const joySide = document.body.classList.contains('swapped') ? e.clientX > innerWidth * .55 : e.clientX < innerWidth * .45;   // the stick can be on either side (menu)
+    if (joySide && !Object.values(ptr).some(p => p.role === 'joy')) { ctrl.dblSprint = performance.now() - lastJoyEnd < 330; ptr[e.pointerId] = { role: 'joy', x: e.clientX, y: e.clientY }; joyEl.style.left = e.clientX + 'px'; joyEl.style.top = e.clientY + 'px'; joyEl.classList.add('act'); }
     else ptr[e.pointerId] = { role: 'look', x: e.clientX, y: e.clientY };
   });
   touch.addEventListener('pointermove', e => {

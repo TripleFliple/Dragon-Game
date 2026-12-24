@@ -47,6 +47,18 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #toast{position:absolute;left:50%;top:26%;transform:translateX(-50%);background:#2b2140e8;color:#fff;padding:8px 16px;border-radius:14px;font-weight:700;text-align:center;width:max-content;max-width:min(88vw,440px);opacity:0;transition:opacity .3s;font-size:16px}
 #joy{position:absolute;width:120px;height:120px;border-radius:50%;background:#ffffff38;border:3px solid #ffffff90;margin:-60px 0 0 -60px;left:calc(96px + env(safe-area-inset-left));top:calc(100% - 120px - env(safe-area-inset-bottom));opacity:.55}
 #joy.act{opacity:1}
+/* stick on the right, buttons on the left (menu: swap sides) */
+body.swapped #joy{left:calc(100% - 96px - env(safe-area-inset-right))}
+body.swapped #btns{right:auto;left:calc(12px + env(safe-area-inset-left))}
+body.swapped #bJump{right:auto;left:0}
+body.swapped #bGrab{right:auto;left:118px}
+body.swapped #bBreath{right:auto;left:24px}
+.wheelbox{grid-column:1/-1;display:flex;flex-direction:column;align-items:center;gap:6px;margin:2px 0 8px}
+.wheelbox .wt{display:flex;gap:6px}
+.wheelbox .wt button{padding:6px 12px;border-radius:12px;border:2px solid #0002;background:#fff;font-weight:700}
+.wheelbox .wt button.on{border-color:var(--acc);background:#fff4ec}
+#wheel{width:190px;height:190px;touch-action:none;border-radius:50%;box-shadow:0 2px 8px #0003}
+#wheelV{width:190px}
 #knob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px;border-radius:50%;background:#ffffffd0}
 #btns{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));width:200px;height:196px;pointer-events:none}
 .ab{position:absolute;border-radius:50%;pointer-events:auto;font-weight:800;color:#fff;touch-action:none;box-shadow:0 4px 0 #0003;display:grid;place-items:center;font-size:15px;text-shadow:0 1px 2px #0005}

@@ -3,11 +3,14 @@
 // dragon can bump into and land on, plus the humans who live there.
 
 import { TAU, rng, personName } from './core.js';
+import { dressUp } from './wardrobe.js';
 import { mergePieces, propModels, variantsOf } from './models.js';
 const THREE = window.THREE;
 
 const WALLS = ['#efe6d2', '#e8dcc0', '#d9cbb0', '#f3efe6', '#e6d6bf'];
 const STONE = ['#a79f93', '#9a9286', '#b3ab9e'];
+// which house designs each kind of place builds (cottage variants: 0 tudor, 1 stone cottage, 2 log house, 3 white plaster, 4 chapel, 5 windmill, 6 smithy)
+const HOUSE_POOL = { city: [0, 0, 3, 1], village: [2, 2, 1, 3], fort: [1, 1, 0], sky: [3, 3, 0] };
 const ROOFS = ['#b5523b', '#c66a3d', '#5a6f8f', '#7a5a45', '#8a3f3f', '#4f7a6a'];
 const SKYW = ['#fff3e0', '#fbe9f3', '#e9f2ff', '#f0fff4'];
 const SKYR = ['#ff8fab', '#7ab8ff', '#ffd166', '#b39ddb', '#8fe3c8'];
@@ -28,8 +31,18 @@ const cylU = (seg = 10) => new THREE.CylinderGeometry(1, 1, 1, seg).translate(0,
 const coneU = (seg = 10) => new THREE.ConeGeometry(1, 1, seg).translate(0, .5, 0);
 
 export function buildSettlements(world, scene, colliders) {
-  const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [] };
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [], mills: [] };
+  // floating islands: calm the bright lime grass of the island models a little (once per material), to sit with the graded ground
+  if (propModels.island) for (const v of variantsOf(propModels.island)) for (const part of v.parts) { const m = part.mat; if (m && m.color && !m.userData.graded) { m.color.multiply(new THREE.Color(.9, .8, .76)); m.userData.graded = true;
+      // grass on top gets soft patches of light and dark, so it isn't one flat colour up close
+      m.onBeforeCompile = sh => {
+        sh.vertexShader = 'varying vec3 vIP; varying float vUp;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vIP = (modelMatrix * vec4(transformed, 1.0)).xyz; vUp = normalize(mat3(modelMatrix) * objectNormal).y;');
+        sh.fragmentShader = 'varying vec3 vIP; varying float vUp;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+          { vec2 q = vIP.xz; float n = sin(q.x * .31 + sin(q.y * .23) * 2.) * sin(q.y * .27 + sin(q.x * .19) * 2.) * .5 + sin(q.x * 1.7 + q.y * 1.3) * sin(q.y * 1.9 - q.x * .7) * .25;
+            float up = smoothstep(.55, .85, vUp); diffuseColor.rgb *= mix(1.0, .9 + .14 * n, up); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.04, 1.0, .9), up * smoothstep(.2, .6, n) * .5); }`);
+      };
+    } }
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true }); mat.extensions = { derivatives: true };
   // castles, walls and towers: stone blocks drawn in the shader (rows with mortar, each block a little different)
   mat.onBeforeCompile = sh => {
     sh.vertexShader = 'varying vec3 vWP; varying vec3 vWN;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -38,13 +51,19 @@ export function buildSettlements(world, scene, colliders) {
       {
         vec3 n = normalize(vWN); vec2 q;
         if (abs(n.y) > 0.7) q = vWP.xz * vec2(0.8, 1.6);
-        else { vec2 t = normalize(vec2(-n.z, n.x) + 1e-5); q = vec2(dot(vWP.xz, t) * 0.8, vWP.y * 1.6); }
+        else { q = vec2((abs(n.x) > abs(n.z) ? vWP.z : vWP.x) * 0.8, vWP.y * 1.6); }   // project along the main axis: steady blocks on round towers too
         float row = floor(q.y); q.x += mod(row, 2.0) * 0.5;
         vec2 cell = floor(q), f = fract(q);
         float h = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
         float edge = min(min(f.x, 1.0 - f.x) * 1.25, min(f.y, 1.0 - f.y) * 0.62);
         float mortar = smoothstep(0.02, 0.07, edge);
-        diffuseColor.rgb *= (0.86 + 0.22 * h) * (0.62 + 0.38 * mortar);
+        // stone blocks on grey stone; coloured things (wood, cloth, goods) keep only a soft grain; sloped roofs keep their tiles
+        vec3 c0 = diffuseColor.rgb; float mx = max(c0.r, max(c0.g, c0.b)), mn = min(c0.r, min(c0.g, c0.b)), sat = (mx - mn) / max(mx, 0.001);
+        float slope = smoothstep(0.3, 0.5, abs(n.y)) * (1.0 - smoothstep(0.9, 0.98, abs(n.y)));
+        float k = max(1.0 - smoothstep(0.16, 0.34, sat), slope);
+        float grain = 0.94 + 0.06 * sin(q.y * 9.0 + sin(q.x * 2.3) * 1.5);
+        float far = clamp(fwidth(q.y) * 1.4 - 0.45, 0.0, 1.0);                                        // (rows only: on round towers the across-direction turns, which would fool it)                                  // far away the blocks blend to an even tone: no shimmering stripes
+        diffuseColor.rgb *= mix(mix(grain, (0.86 + 0.22 * h) * (0.62 + 0.38 * mortar), k), mix(0.97, 0.8, k), far);
       }`);
   };
   const BOX = box(), CYL = cylU(), CYL6 = cylU(6), CONE = coneU(), GAB = gable();
@@ -62,7 +81,7 @@ export function buildSettlements(world, scene, colliders) {
       if (world.road) world.road[n] = 1;
     }
   };
-  const DIRT = [92, 70, 46], CITYGROUND = [108, 103, 96];   // ground colours are stored 0-255
+  const DIRT = [98, 86, 68], CITYGROUND = [108, 103, 96];   // ground colours are stored 0-255
   const streets = []; // cobble strips: [x0, z0, x1, z1, width]
   for (const s of world.allSettlements()) {
     const r = rng(Math.floor(s.x * 13 + s.z * 7) ^ world.seed), P = [];
@@ -78,19 +97,47 @@ export function buildSettlements(world, scene, colliders) {
       if (solid) colliders.add({ x, z, ang: s.rot + yaw, hx: w / 2, hz: d / 2, bottom: g, top: g + h + .3 + roofH * .55, s });
       return g;
     };
+    // a market stall: posts, a wooden counter with goods, and a striped cloth awning that slopes to the front
+    const addStall = (lx, lz, yaw, cloth, k) => {
+      const [x, z] = W(lx, lz), g = ground(x, z) - .1, th = s.rot + yaw, c = Math.cos(th), sn2 = Math.sin(th);
+      const at = (u, v) => [x + u * c + v * sn2, z - u * sn2 + v * c];
+      const WOOD = '#8a6440', DARKW = '#6b4a32';
+      for (const [u, v, h] of [[-1.45, .95, 2.58], [1.45, .95, 2.58], [-1.45, -1.05, 2.58], [1.45, -1.05, 2.58]]) { const [px, pz] = at(u, v); P.push({ g: CYL6, c: DARKW, p: [px, g, pz], s: [.08, h, .08] }); }
+      { const [px, pz] = at(0, .7); P.push({ g: BOX, c: WOOD, p: [px, g, pz], r: [0, th, 0], s: [2.9, .95, .7] }); P.push({ g: BOX, c: '#a8835a', p: [px, g + .95, pz], r: [0, th, 0], s: [3.1, .08, .85] }); }
+      { const [px, pz] = at(0, -.05); P.push({ g: BOX, c: cloth, p: [px, g + 2.55, pz], r: [0, th, 0], s: [3.3, .07, 2.5] }); P.push({ g: GAB, c: cloth, p: [px, g + 2.62, pz], r: [0, th, 0], s: [3.3, .45, 2.5] }); }
+      for (const u of [-1.1, 0, 1.1]) { const [px, pz] = at(u, -.05); P.push({ g: BOX, c: '#f4ede0', p: [px, g + 2.6, pz], r: [0, th, 0], s: [.45, .06, 2.52] }); }        // stripes
+      for (let i = 0; i < 6; i++) { const [px, pz] = at(-1.55 + i * .62, 1.22); P.push({ g: BOX, c: i % 2 ? '#f4ede0' : cloth, p: [px, g + 2.25, pz], r: [0, th, 0], s: [.62, .32, .04] }); }   // scalloped front edge
+      const goods = [['#c0392b', '#d35400', '#e67e22'], ['#7cb342', '#c0ca33', '#9ccc65'], ['#8e5a2b', '#b07a3a', '#d4a24c'], ['#e8d9b0', '#d9c49a', '#c9b07a']][k % 4];
+      for (let i = 0; i < 6; i++) { const [px, pz] = at(-1.15 + i * .46, .62 + (i % 2) * .14); P.push({ g: BOX, c: goods[i % 3], p: [px, g + 1.03, pz], r: [0, th + i, 0], s: [.26, .2, .26] }); }
+      { const [px, pz] = at(1.75, .2); P.push({ g: CYL, c: '#7a5634', p: [px, g, pz], s: [.32, .8, .32] }); }                                   // a barrel at the side
+      { const [px, pz] = at(-1.8, .0); P.push({ g: BOX, c: '#9a7448', p: [px, g, pz], r: [0, th + .4, 0], s: [.6, .5, .6] }); }                // a crate
+      colliders.add({ x, z, ang: th, hx: 1.55, hz: 1.25, bottom: g, top: g + 2.7, s });
+    };
     // battlements: a row of stone teeth along both edges of a wall top (wall centre x,z, turned th, length w, depth d)
     const crenellate = (x, z, th, w, d, top, color) => {
       const c = Math.cos(th), sn2 = Math.sin(th), n = Math.max(2, Math.floor(w / 2.2));
       for (let i = 0; i < n; i++) { const t = -w / 2 + (i + .5) * w / n; for (const o of [-d / 2 + .28, d / 2 - .28]) P.push({ g: BOX, c: color, p: [x + t * c + o * sn2, top, z - t * sn2 + o * c], r: [0, th, 0], s: [w / n * .55, 1.15, .55] }); }
     };
     const DARK = '#2b2622';
+    const shade = (hex, k) => '#' + [1, 3, 5].map(i => Math.round(Math.min(255, parseInt(hex.slice(i, i + 2), 16) * k)).toString(16).padStart(2, '0')).join('');
+    // castle wall detail: a sloping stone footing, buttresses, a band under the battlements, slits on the outside, now and then a banner
+    const wallDetail = (x, z, th, len, d, g, h, color, banner = null) => {
+      const c = Math.cos(th), sn2 = Math.sin(th), dk = shade(color, .82), lt = shade(color, 1.08);
+      const at = (t, o) => [x + t * c + o * sn2, z - t * sn2 + o * c];
+      P.push({ g: BOX, c: dk, p: [x, g - .2, z], r: [0, th, 0], s: [len + .2, 1.7, d + 1.0] });                     // footing
+      P.push({ g: BOX, c: lt, p: [x, g + h - .7, z], r: [0, th, 0], s: [len + .1, .45, d + .45] });                  // band under the battlements
+      const nb = Math.max(1, Math.round(len / 6.5));
+      for (let i = 1; i < nb; i++) { const t = -len / 2 + i * len / nb; for (const o of [-1, 1]) { const [px, pz] = at(t, o * (d / 2 + .25)); P.push({ g: BOX, c: dk, p: [px, g, pz], r: [0, th, 0], s: [1.0, h - 1.0, .55] }); } }   // buttresses both sides
+      for (let i = 0; i < nb; i++) { const t = -len / 2 + (i + .5) * len / nb; const [px, pz] = at(t, -(d / 2 + .02)); P.push({ g: BOX, c: DARK, p: [px, g + h * .55, pz], r: [0, th, 0], s: [.22, 1.4, .08] }); }     // arrow slits
+      if (banner) for (const t of [-len / 4, len / 4]) { const [px, pz] = at(t, -(d / 2 + .08)); P.push({ g: BOX, c: banner, p: [px, g + h - 4.2, pz], r: [0, th, 0], s: [1.3, 3.4, .06] }); P.push({ g: BOX, c: '#e8c45a', p: [px, g + h - 2.3, pz], r: [0, th, 0], s: [1.5, .16, .1] }); }
+    };
     const addTower = (lx, lz, rad, h, color, roof, y0 = null) => {
       const [x, z] = W(lx, lz), g = y0 ?? ground(x, z) - .5, top = g + h + .5;
       P.push({ g: CYL, c: color, p: [x, g, z], s: [rad, h + .5, rad] });
       P.push({ g: CYL, c: color, p: [x, top - .9, z], s: [rad * 1.13, 1.5, rad * 1.13] });              // corbelled ring at the top
       const nm = Math.round(rad * 2.2) + 5;                                                            // merlons round the parapet
       for (let k = 0; k < nm; k++) { const a = k / nm * TAU; P.push({ g: BOX, c: color, p: [x + Math.cos(a) * rad * 1.05, top + .55, z + Math.sin(a) * rad * 1.05], r: [0, -a, 0], s: [.45, 1.05, rad * TAU / nm * .5] }); }
-      for (let yy = g + 3; yy < top - 3; yy += 4.5) for (let k = 0; k < 3; k++) { const a = k / 3 * TAU + yy * .7; P.push({ g: BOX, c: DARK, p: [x + Math.cos(a) * rad * .99, yy, z + Math.sin(a) * rad * .99], r: [0, -a, 0], s: [.2, 1.3, .28] }); } // arrow slits
+      for (let yy = g + 3; yy < top - 3; yy += 4.5) for (let k = 0; k < 3; k++) { const a = k / 3 * TAU + yy * .7; P.push({ g: BOX, c: DARK, p: [x + Math.cos(a) * rad * .99, yy, z + Math.sin(a) * rad * .99], r: [0, -a, 0], s: [.2, 1.3, .1] }); } // arrow slits
       if (roof) {
         P.push({ g: CONE, c: roof, p: [x, top + .1, z], s: [rad * 1.02, rad * 2.6, rad * 1.02] });
         P.push({ g: CYL6, c: '#5a4a3a', p: [x, top + rad * 2.6, z], s: [.08, 1.6, .08] });
@@ -110,7 +157,7 @@ export function buildSettlements(world, scene, colliders) {
     // a cottage at a world point (islets have their own height)
     const addCottageAt = (x, z, y, yaw, w, d) => {
       const cm = propModels.cottage; if (!cm) return;
-      const vs = variantsOf(cm), v = Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % vs.length, sz0 = vs[v].size, sx = w / sz0.x, szz = d / sz0.z, sy = (sx + szz) / 2;
+      const vs = variantsOf(cm), pool = HOUSE_POOL.sky.filter(i => i < vs.length), v = pool.length ? pool[Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % pool.length] : 0, sz0 = vs[v].size, sx = w / sz0.x, szz = d / sz0.z, sy = (sx + szz) / 2;
       cottages.push({ x, y, z, yaw, sx, sy, sz: szz, v });
       colliders.add({ x, z, ang: yaw, hx: w / 2, hz: d / 2, bottom: y, top: y + sz0.y * sy * .62, s });
       houses.push([x + Math.sin(yaw) * (d / 2 + 1.6), z + Math.cos(yaw) * (d / 2 + 1.6)]);
@@ -133,14 +180,29 @@ export function buildSettlements(world, scene, colliders) {
     };
     // turn a house at local (lx, lz) so its front door looks at local point (tx, tz)
     const face = (lx, lz, tx, tz) => { const [x, z] = W(lx, lz), [a, b] = W(tx, tz); return Math.atan2(a - x, b - z) - s.rot; };
-    const addHouse = (lx, lz, yaw, sky = false) => {
+    let built = 0;
+    // a special building (windmill...) at local lx, lz without touching the town's random numbers, so existing towns keep their layout
+    const placeSpecial = (lx, lz, yaw, v) => {
+      const cm = propModels.cottage; if (!cm) return; const vs = variantsOf(cm); if (v >= vs.length) return;
+      const [x, z] = W(lx, lz), g = ground(x, z) - .3, k = v === 5 ? 1.25 : 1.2, sz0 = vs[v].size;
+      cottages.push({ x, y: g, z, yaw: s.rot + yaw, sx: k, sy: k, sz: k, v });
+      colliders.add({ x, z, r: Math.min(sz0.x, sz0.z) * k * .45, bottom: g, top: g + sz0.y * k * .5, s });
+      if (v === 5) out.mills.push({ x, y: g, z, yaw: s.rot + yaw, k, spin: (x * 7.1 + z) % 6.28 });
+    };
+    const addHouse = (lx, lz, yaw, sky = false, special = -1) => {
       const w = r.range(6, 9.5), d = r.range(5.5, 8), h = r.range(3.6, 6.5);
       const cm = propModels.cottage;
       if (cm) { // pipeline cottage, stretched to this footprint (one instanced draw per look per town)
-        const [x, z] = W(lx, lz), vs = variantsOf(cm), v = Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % vs.length, sz0 = vs[v].size;
-        const g = ground(x, z) - (sky ? .55 : .3), sx = w / sz0.x, sz = d / sz0.z, sy = (sx + sz) / 2;
+        const [x, z] = W(lx, lz), vs = variantsOf(cm), kind = sky ? 'sky' : s.kind, n = built++;
+        // each town has its own mix of house designs, plus a chapel in cities and a smithy in towns and forts
+        if (special < 0 && vs.length > 6 && !sky) { if (kind === 'city' && n === 0) special = 4; else if (n === 1 && kind !== 'sky') special = 6; }
+        const pool = (HOUSE_POOL[kind] || [0, 1, 2, 3]).filter(i => i < vs.length);
+        const v = special >= 0 && special < vs.length ? special : pool[Math.floor(Math.abs(Math.sin(x * 12.9898 + z * 78.233)) * 1e4) % pool.length], sz0 = vs[v].size;
+        const g = ground(x, z) - (sky ? .55 : .3);
+        let sx = w / sz0.x, sz = d / sz0.z, sy = (sx + sz) / 2;
+        if (v >= 4) { const k = v === 4 ? 1.35 : v === 5 ? 1.25 : 1.2; sx = sz = sy = k; }       // special buildings keep their own shape
         cottages.push({ x, y: g, z, yaw: s.rot + yaw, sx, sy, sz, v });
-        colliders.add({ x, z, ang: s.rot + yaw, hx: w / 2, hz: d / 2, bottom: g, top: g + sz0.y * sy * .62, s });
+        colliders.add({ x, z, ang: s.rot + yaw, hx: v >= 4 ? sz0.x * sx / 2 : w / 2, hz: v >= 4 ? sz0.z * sz / 2 : d / 2, bottom: g, top: g + sz0.y * sy * (v === 5 ? .55 : .62), s });
         houses.push([x + Math.sin(s.rot + yaw) * (d / 2 + 1.6), z + Math.cos(s.rot + yaw) * (d / 2 + 1.6)]);  // in front of the door
         return;
       }
@@ -168,14 +230,16 @@ export function buildSettlements(world, scene, colliders) {
           { const th = s.rot + yaw, c = Math.cos(th), sn2 = Math.sin(th), nb = Math.floor(len / 1.4); for (let i = 0; i <= nb; i++) { const t = -len / 2 + i * len / nb; P.push({ g: BOX, c: '#3a342e', p: [gx + t * c, g + 5.2, gz - t * sn2], r: [0, th, 0], s: [.22, 1.9, .22] }); } P.push({ g: BOX, c: '#3a342e', p: [gx, g + 5.6, gz], r: [0, th, 0], s: [len, .22, .22] }); } // raised portcullis
           colliders.add({ x: gx, z: gz, ang: s.rot + yaw, hx: len / 2, hz: 1.5, bottom: g + 7, top: g + 10, s });
           spots.push(W(mx * .85, mz * .85));
-        } else { const gw = addBox(mx, mz, len, 2.4, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 2.4, gw + wallH + .3, stoneC); }
+        } else { const gw = addBox(mx, mz, len, 2.4, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 2.4, gw + wallH + .3, stoneC); wallDetail(cx2, cz2, s.rot + yaw, len, 2.4, gw, wallH + .3, stoneC); }
       }
       // castle keep
       const kc = r.pick(STONE);
+      for (const [ox, oz] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) addTower(ox, oz, 2.6, 22, kc, '#5a6f8f');   // corner turrets with pointed roofs
+      { const [kx3, kz3] = W(0, 0); const g3 = ground(kx3, kz3); for (const th of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) wallDetail(kx3, kz3, s.rot + th, 18, 18, g3 - .3, 16.3, kc, '#2f4f8a'); }   // keep: footing, buttresses, blue banners
       { const gk2 = addBox(0, 0, 18, 18, 16, kc), [kx, kz] = W(0, 0);
         for (const [ox, oz, th] of [[0, -8.75, 0], [0, 8.75, 0], [-8.75, 0, Math.PI / 2], [8.75, 0, Math.PI / 2]]) {
           const [ex, ez] = W(ox, oz); crenellate(ex, ez, s.rot + th, 18, .6, gk2 + 16.3, kc);
-          for (const yy of [6, 11]) for (const t of [-5, 0, 5]) { const c = Math.cos(s.rot + th), sn2 = Math.sin(s.rot + th), o = (ox || oz) > 0 ? .05 : -.05; P.push({ g: BOX, c: DARK, p: [ex + t * c, gk2 + yy, ez - t * sn2], r: [0, s.rot + th, 0], s: [1.1, 2.2, .7] }); } // tall windows
+          for (const yy of [6, 11]) for (const t of [-5, 0, 5]) { const c = Math.cos(s.rot + th), sn2 = Math.sin(s.rot + th), o = (ox || oz) > 0 ? .05 : -.05; P.push({ g: BOX, c: DARK, p: [ex + t * c, gk2 + yy, ez - t * sn2], r: [0, s.rot + th, 0], s: [1.1, 2.2, .14] }); } // tall windows (set into the wall, not sticking out)
         }
         void kx; void kz; }
       for (const [a, b] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) addTower(a, b, 3, 21, kc, '#5a6f8f');
@@ -183,7 +247,7 @@ export function buildSettlements(world, scene, colliders) {
       P.push({ g: CYL6, c: '#6b5a4a', p: [top[0], top[1] + 8, top[2]], s: [.12, 6, .12] });
       P.push({ g: BOX, c: r.pick(SHIRTS), p: [top[0] + 1.2, top[1] + 11.5, top[2]], s: [2.4, 1.5, .1] });
       // market stalls in the plaza
-      for (let k = 0; k < 7; k++) { const a = k / 7 * TAU + .3, lx = Math.cos(a) * 20, lz = Math.sin(a) * 20; addBox(lx, lz, 3, 2.4, 1.2, '#a8835a', a, null, true, r.pick(['#e74c3c', '#f1c40f', '#3498db', '#2ecc71']), 1); spots.push(W(lx * .8, lz * .8)); }
+      for (let k = 0; k < 7; k++) { const a = k / 7 * TAU + .3, lx = Math.cos(a) * 20, lz = Math.sin(a) * 20; addStall(lx, lz, a + Math.PI, r.pick(['#c0392b', '#e0a922', '#2e7fb8', '#3a9a5a']), k); spots.push(W(lx * .8, lz * .8)); }
       // houses on a street grid
       const cell = 13, sxs = [];
       for (let gx = -R + 10; gx < R - 10; gx += cell) if (Math.round(gx / cell) % 3 === 0) sxs.push(gx);
@@ -211,8 +275,14 @@ export function buildSettlements(world, scene, colliders) {
       const loc = (a, b) => W(sx + a * Math.cos(-yaw) - b * Math.sin(-yaw) * -1 * 0 + 0, sz); // (unused helper kept simple)
       for (const [ox, oz, w, d] of [[0, -fd / 2, fw, 1], [-fw / 2, 0, 1, fd], [fw / 2, 0, 1, fd]]) {
         const lx = sx + ox * Math.cos(yaw) + oz * Math.sin(yaw), lz = sz - ox * Math.sin(yaw) + oz * Math.cos(yaw);
-        addBox(lx, lz, w, d, fh, '#9c4f3a', yaw, g);
+        addBox(lx, lz, w, d, fh, '#8a5a3a', yaw, g);                                                   // plank walls
+        { const [fx, fz] = W(lx, lz); P.push({ g: BOX, c: '#8a8580', p: [fx, g, fz], r: [0, s.rot + yaw, 0], s: [w + .5, 1.6, d + .5] }); }   // stone footing
       }
+      for (const [ox, oz] of [[-fw / 2, -fd / 2], [fw / 2, -fd / 2], [-fw / 2, fd / 2], [fw / 2, fd / 2], [-fw / 6, fd / 2], [fw / 6, fd / 2]]) {   // timber posts, the front ones open
+        const lx = sx + ox * Math.cos(yaw) + oz * Math.sin(yaw), lz = sz - ox * Math.sin(yaw) + oz * Math.cos(yaw), [px, pz] = W(lx, lz);
+        P.push({ g: CYL6, c: '#5a3e2a', p: [px, g, pz], s: [.45, fh + .4, .45] });
+      }
+      { const lx = sx + (fd / 2) * Math.sin(yaw), lz = sz + (fd / 2) * Math.cos(yaw), [bx, bz] = W(lx, lz); P.push({ g: BOX, c: '#5a3e2a', p: [bx, g + fh - .4, bz], r: [0, s.rot + yaw, 0], s: [fw + .6, .7, .7] }); }   // beam over the open front
       P.push({ g: GAB, c: '#6b4a32', p: [wx, g + fh + .3, wz], r: [0, s.rot + yaw, 0], s: [fw + 1.5, 5, fd + 1.5] });
       colliders.add({ x: wx, z: wz, ang: s.rot + yaw, hx: fw / 2 + .7, hz: fd / 2 + .7, bottom: g + fh, top: g + fh + 3, s });
       P.push({ g: BOX, c: '#e8c86a', p: [wx, g + .3, wz], r: [0, s.rot + yaw, 0], s: [fw - 3, .4, fd - 3] }); // straw
@@ -226,11 +296,12 @@ export function buildSettlements(world, scene, colliders) {
         addTower(x0, z0, 4.5, wallH + 9, stoneC, null);
         const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, len = Math.hypot(x1 - x0, z1 - z0), yaw = -Math.atan2(z1 - z0, x1 - x0);
         if (k === 0) { const [gx, gz] = W(mx, mz), g = ground(gx, gz); P.push({ g: BOX, c: stoneC, p: [gx, g + 8, gz], r: [0, s.rot + yaw, 0], s: [len, 4, 4] }); colliders.add({ x: gx, z: gz, ang: s.rot + yaw, hx: len / 2, hz: 2, bottom: g + 8, top: g + 12, s }); spots.push(W(mx * .8, mz * .8)); }
-        else { const gw = addBox(mx, mz, len, 3.5, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 3.5, gw + wallH + .3, stoneC); }
+        else { const gw = addBox(mx, mz, len, 3.5, wallH, stoneC, yaw), [cx2, cz2] = W(mx, mz); crenellate(cx2, cz2, s.rot + yaw, len, 3.5, gw + wallH + .3, stoneC); wallDetail(cx2, cz2, s.rot + yaw, len, 3.5, gw, wallH + .3, stoneC, k % 2 ? '#8a2f22' : null); }
         spots.push(W(x0 * .7, z0 * .7));
       }
       const kh = 22, gk = addBox(0, 0, 16, 16, kh, stoneC);
       for (const [ox, oz, th] of [[0, -7.75, 0], [0, 7.75, 0], [-7.75, 0, Math.PI / 2], [7.75, 0, Math.PI / 2]]) { const [ex, ez] = W(ox, oz); crenellate(ex, ez, s.rot + th, 16, .6, gk + kh + .3, stoneC); }
+      { const [kx2, kz2] = W(0, 0); for (const th of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) wallDetail(kx2 + Math.sin(s.rot + th) * 0, kz2, s.rot + th, 16, 16, gk, kh + .3, stoneC, '#8a2f22'); }   // keep: footing, buttresses, banners
       for (let k = 0; k < 12; k++) { const a = k / 12 * TAU, [x, z] = W(Math.cos(a) * 7.4, Math.sin(a) * 7.4); P.push({ g: BOX, c: stoneC, p: [x, gk + kh + .3, z], s: [1.4, 1.2, 1.4] }); }
       const [bx, bz] = W(0, 0);
       P.push({ g: CYL, c: '#5a4a3a', p: [bx, gk + kh + .3, bz], s: [1.6, 1.6, 1.6] });
@@ -249,6 +320,8 @@ export function buildSettlements(world, scene, colliders) {
       for (let k = 0; k < 10; k++) { const a = k / 10 * TAU, b = (k + 1) / 10 * TAU; paintPath(wx + Math.cos(a) * 6, wz + Math.sin(a) * 6, wx + Math.cos(b) * 6, wz + Math.sin(b) * 6, 3, DIRT); }
       // little fenced pen
       const [fx, fz] = W(s.r * .7, 0); spots.push([fx, fz]);
+      // a windmill out past the houses, on dry ground
+      for (let k = 0; k < 6; k++) { const a = 2.4 + k * 1.05, d = s.r + 10, mx = Math.cos(a) * d, mz = Math.sin(a) * d, [wx2, wz2] = W(mx, mz); if (world.heightAt(wx2, wz2) > world.waterAt(wx2, wz2) + 1) { placeSpecial(mx, mz, face(mx, mz, 0, 0) + Math.PI, 5); break; } }
     } else if (s.kind === 'sky') {
       const R = s.r, [cx, cz] = W(0, 0);
       if (!addIsland(cx, cz, s.y, R, [0, 1, 3][Math.floor(r() * 3)], s.rot, s)) {
@@ -256,6 +329,11 @@ export function buildSettlements(world, scene, colliders) {
         P.push({ g: new THREE.ConeGeometry(1, 1, 9).rotateX(Math.PI).translate(0, -.5, 0), c: '#a08c7a', p: [cx, s.y - 1.4, cz], s: [R * .98, R * 1.7, R * .98] });
         colliders.add({ x: cx, z: cz, r: R, bottom: s.y - R * 1.6, top: s.y + 1, s, island: true });
       }
+      // a few trees and flower beds near the island's rim, from their own random numbers (the city's layout stays the same)
+      { const rr = rng((s.x * 73856093 ^ s.z * 19349663) | 0);
+        for (let k = 0; k < 7; k++) { const a = rr() * TAU, d = R * rr.range(.78, .9), tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d; addTreeAt(tx, tz, s.y - .35 + dome(d, R), rr); }
+        for (let k = 0; k < 10; k++) { const a = rr() * TAU, d = R * rr.range(.55, .88), fx = cx + Math.cos(a) * d, fz = cz + Math.sin(a) * d, fy = s.y + dome(d, R) - .1, col = ['#e86a8a', '#f0c94a', '#ffffff', '#b58ae8', '#ff8f5a'][k % 5];
+          for (let j = 0; j < 5; j++) P.push({ g: BOX, c: j ? col : '#4f8a3a', p: [fx + Math.cos(j * 1.3) * .6 * (j > 0), fy, fz + Math.sin(j * 1.3) * .6 * (j > 0)], r: [0, j, 0], s: j ? [.28, .5, .28] : [1.6, .3, 1.6] }); } }
       // homestead islets around the city, each with a cottage and a tree; some hang on rope bridges
       const nI = r.int(3, 5);
       for (let k = 0; k < nI; k++) {
@@ -297,8 +375,9 @@ export function buildSettlements(world, scene, colliders) {
       const home = r.pick(s.doors), role = s.kind === 'fort' ? 'guard' : (k === 0 && s.shelter ? 'keeper' : (r() < .2 ? 'farmer' : 'villager'));
       const h = {
         id: s.name + '#' + k, s, name: personName(r), role, x: home[0] + r.range(-2, 2), z: home[1] + r.range(-2, 2), y: 0, yaw: r() * TAU, tx: home[0], tz: home[1], state: 'idle', t: r() * 3, walk: 0, speed: r.range(1.1, 1.6),
-        look: { shirt: role === 'guard' ? '#5d6d7e' : r.pick(SHIRTS), pants: r.pick(['#3b3b4f', '#5a4632', '#2f4f6f', '#6b5b4b']), skin: r.pick(SKIN), hair: r.pick(HAIR), kid: r() < .2 }
+        look: { shirt: role === 'guard' ? '#5d6d7e' : r.pick(SHIRTS), pants: r.pick(['#3b3b4f', '#5a4632', '#2f4f6f', '#6b5b4b']), skin: r.pick(SKIN), hair: r.pick(HAIR), kid: r() < .28 }   // about one in four is a child
       };
+      dressUp(h, s.kind);
       if (role === 'keeper' && s.shelter) { h.x = s.shelter.x + 3; h.z = s.shelter.z; h.tx = h.x; h.tz = h.z; }
       s.humans.push(h); out.humans.push(h);
     }
@@ -339,17 +418,44 @@ export function buildSettlements(world, scene, colliders) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(Pp, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3)); g.setIndex(Ii); g.computeVertexNormals();
     const cm = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    cm.extensions = { derivatives: true };
     cm.onBeforeCompile = sh => {
       sh.vertexShader = 'varying vec3 vWP;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = 'varying vec3 vWP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        { vec2 q = vWP.xz * vec2(1.7, 2.3); float row = floor(q.y); q.x += mod(row, 2.0) * 0.5 + sin(row * 1.7) * 0.2;
-          vec2 c = floor(q), f = fract(q) - 0.5; float h = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453);
-          float stone = smoothstep(0.5, 0.36, length(max(abs(f) - vec2(0.18, 0.12), 0.0)) + 0.32);   // rounded stones
-          diffuseColor.rgb *= mix(0.42, 0.82 + 0.3 * h, stone) * vec3(1.0 + 0.06 * (h - 0.5), 1.0, 1.0 - 0.05 * (h - 0.5)); }`);
+        { vec2 q = vWP.xz * vec2(2.1, 2.7); float row = floor(q.y); q.x += mod(row, 2.0) * 0.5 + sin(row * 1.7) * 0.23;
+          vec2 c = floor(q), f = fract(q) - 0.5; float h = fract(sin(dot(c, vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(h * 7.31);
+          f += (vec2(h, h2) - 0.5) * 0.08;                                                                         // stones not quite in line
+          float stone = smoothstep(0.47, 0.33, length(max(abs(f) - vec2(0.1 + 0.05 * h2, 0.07 + 0.04 * h), 0.0)) + 0.3);   // rounded stones, soft gaps
+          vec3 tint = mix(vec3(1.0, 0.96, 0.9), vec3(0.9, 0.93, 0.98), h2);
+          float dome = 1.0 - 0.35 * dot(f, f) * 4.0;                                                              // stones are rounded on top
+          vec3 pat = mix(vec3(0.5), (0.68 + 0.26 * h) * tint * dome, stone);
+          float far = clamp(length(fwidth(q)) * 1.2 - 0.2, 0.0, 1.0);                                              // blend to an even tone far away (no shimmer)
+          diffuseColor.rgb *= mix(pat, vec3(0.66), far); }`);
     };
     const m = new THREE.Mesh(g, cm); scene.add(m); out.meshes.push(m);
   }
+  // windmill sails: one instanced mesh for every mill, turned a little each frame (animateMills)
+  if (out.mills.length) {
+    const WOOD = '#6b4a32', CLOTH = '#ece3cf', pcs = [{ g: BOX, c: WOOD, p: [0, -.3, 0], s: [.6, .6, .5] }];
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a);
+      pcs.push({ g: BOX, c: WOOD, p: [ca * 3.1, sa * 3.1 - .1, 0], r: [0, 0, a], s: [6.2, .2, .16] });
+      pcs.push({ g: BOX, c: CLOTH, p: [ca * 3.7 - sa * .08, sa * 3.7 + ca * .08, -.08], r: [0, 0, a], s: [4.3, 1.05, .05] }); }
+    const sailGeo = mergePieces(pcs), mat2 = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    out.millMesh = new THREE.InstancedMesh(sailGeo, mat2, out.mills.length); out.millMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(out.millMesh);
+  }
   return out;
+}
+
+// turn the windmill sails (t = seconds); only mills near the camera need it, but they are few
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+export function animateMills(out, t) {
+  if (!out.millMesh) return;
+  out.mills.forEach((m, i) => {
+    const hx = 0, hy = 8.0 * m.k, hz = 2.42 * m.k, cs = Math.cos(m.yaw), sn = Math.sin(m.yaw);
+    _v.set(m.x + hx * cs + hz * sn, m.y + hy, m.z - hx * sn + hz * cs);
+    _e.set(0, m.yaw, t * .7 + m.spin); _q.setFromEuler(_e); _m4.compose(_v, _q, _s.set(m.k, m.k, m.k)); out.millMesh.setMatrixAt(i, _m4);
+  });
+  out.millMesh.instanceMatrix.needsUpdate = true;
 }
 
 // Colliders: oriented boxes {x,z,ang,hx,hz,bottom,top} or circles {x,z,r,bottom,top}.

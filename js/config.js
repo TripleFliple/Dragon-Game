@@ -11,8 +11,8 @@ export const WORLD = {
 // Quality presets. 'auto' picks low on phones/tablets, medium elsewhere.
 export const QUALITY = {
   low:    { pixelRatio: 1.0, view: 700,  lod: [180, 380, 700],  fine: 60,  grass: 75,    treeDist: 280, treeDetail: 100, propModel: 60, fog: 620,  humans: 50,  critters: 24, precip: 500, antialias: false },
-  medium: { pixelRatio: 1.35, view: 950, lod: [240, 520, 950],  fine: 140, grass: 120,   treeDist: 460, treeDetail: 260, propModel: 100, fog: 850,  humans: 90,  critters: 36, precip: 900, antialias: true },
-  high:   { pixelRatio: 1.75, view: 1300, lod: [320, 700, 1300], fine: 220, grass: 170,   treeDist: 620, treeDetail: 330, propModel: 150, fog: 1150, humans: 140, critters: 48, precip: 1400, antialias: true }
+  medium: { pixelRatio: 1.35, view: 950, lod: [240, 520, 950],  fine: 140, grass: 120,   treeDist: 460, treeDetail: 200, propModel: 100, fog: 850,  humans: 90,  critters: 36, precip: 900, antialias: true },
+  high:   { pixelRatio: 1.75, view: 1300, lod: [320, 700, 1300], fine: 220, grass: 170,   treeDist: 620, treeDetail: 270, propModel: 150, fog: 1150, humans: 140, critters: 48, precip: 1400, antialias: true }
 };
 
 // Body parts: s = [land, air, water]. 'model' is the slot name a glTF part can fill later.
@@ -65,6 +65,15 @@ export const BELLY_PAINTS = ['#c5d4da', '#f0dfb6', '#e6b94e', '#f2c6c2', '#cdeac
 export const COLOR_NAMES = BLUE ? ['Sapphire', 'Emerald', 'Ruby', 'Amethyst', 'Gold', 'Turquoise', 'Rose', 'Storm', 'Snow', 'Midnight'] : [];
 export const COLORS = BLUE ? PAINTS.map(p => p[1]) : ['#3fbf6f', '#ef5a43', '#4a8fe7', '#9b5de5', '#f2b134', '#22b8a8', '#f781b0', '#6b6f7a', '#e9eef5', '#2c3e66'];
 export const BELLY = BLUE ? BELLY_PAINTS : ['#ffe6a1', '#fff6ea', '#c4e4ff', '#ffd3df', '#dff3c4', '#d8c3ff'];
+// a colour from the colour wheel becomes a full paint: deep shade, main colour, light highlight
+export function hexToHsl(hex) { const c = parseInt(hex.slice(1), 16), r = (c >> 16 & 255) / 255, g = (c >> 8 & 255) / 255, b = (c & 255) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, s = 0; if (d) { s = d / (1 - Math.abs(2 * l - 1)); h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h *= 60; if (h < 0) h += 360; } return [h, s, l]; }
+export function hslToHex(h, s, l) { s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l)); const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return '#' + [f(0), f(8), f(4)].map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''); }
+export function paintFrom(hex) { const [h, s, l] = hexToHsl(hex); return [hslToHex(h, Math.min(1, s * 1.1 + .05), l * .32), hex, hslToHex(h, s * .75, l + (1 - l) * .55)]; }
+export const bodyPaint = d => d.custom ? paintFrom(d.custom) : (PAINTS[d.color] || PAINTS[0]);
+export const bodyHex = d => d.custom || COLORS[d.color] || COLORS[0];
+export const bellyHex = d => d.bellyCustom || BELLY[d.belly] || BELLY[0];
 export const DEFAULT_DESIGN = { wings: 'bat', legs: 'runner', tail: 'spade', cover: 'scales', horns: BLUE ? 'swept' : 'curly', color: 0, belly: 0 };
 
 // the realistic dragon is a big animal: a grown-up's shoulder is above a person's head. SIZE_K: how much bigger than the old dragon
@@ -146,7 +155,7 @@ export const ASSETS = {
   clouds: [1, 2, 3, 4].map(i => `models/world/cloud${i}.glb`),
   // World models from C:\3d-pipeline\blender-scripts\world (several looks per type; each prop picks one)
   world: Object.fromEntries(Object.entries({ broad: 3, birch: 2, pine: 2, willow: 1, acacia: 2, palm: 2, jungle: 2, dead: 2, cactus: 2 })
-    .map(([t, n]) => [t, Array.from({ length: n }, (_, i) => `models/world/tree_${t}${i + 1}.glb`)]).concat([['rock', [1, 2, 3, 4].map(i => `models/world/rock${i}.glb`)], ['cottage', [1, 2, 3, 4].map(i => `models/world/house${i}.glb`)], ['island', [1, 2, 3, 4].map(i => `models/world/island${i}.glb`)]])),
+    .map(([t, n]) => [t, Array.from({ length: n }, (_, i) => `models/world/tree_${t}${i + 1}.glb`)]).concat([['rock', [1, 2, 3, 4].map(i => `models/world/rock${i}.glb`)], ['cottage', [1, 2, 3, 4, 5, 6, 7].map(i => `models/world/house${i}.glb`)], ['island', [1, 2, 3, 4].map(i => `models/world/island${i}.glb`)]])),
   // Village and town houses (not sky cities). Scaled to each house's footprint.
   buildings: {} // houses are in world.cottage
 };

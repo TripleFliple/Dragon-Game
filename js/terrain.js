@@ -24,7 +24,12 @@ export class Terrain {
         vec3 bw = pow(abs(normalize(vTN)), vec3(4.)); bw /= (bw.x + bw.y + bw.z);
         float top = texture2D(map, vTP.xz).r * texture2D(map, vTP.xz * .137 + vec2(.31, .77)).r * 1.18;
         float sx = pow(texture2D(map, vTP.zy * vec2(1., 1.6)).r * texture2D(map, vTP.zy * .21).r, 1.6) * 1.55, sz = pow(texture2D(map, vTP.xy * vec2(1., 1.6)).r * texture2D(map, vTP.xy * .21).r, 1.6) * 1.55;
-        diffuseColor.rgb *= top * bw.y + sx * bw.x + sz * bw.z;`);
+        diffuseColor.rgb *= top * bw.y + sx * bw.x + sz * bw.z;`).replace('#include <color_fragment>', `#include <color_fragment>
+        { float lum = dot(diffuseColor.rgb, vec3(.3, .55, .15)); vec3 c = diffuseColor.rgb; c = mix(c, vec3(c.r * .82, c.g * .98, c.b * 1.12), smoothstep(1.2, 1.8, c.r / max(c.g, .01)) * .6); diffuseColor.rgb = mix(vec3(lum), c, .7) * vec3(1.02, 1., .96);
+          float steep = 1. - smoothstep(.5, .82, normalize(vTN).y), band = .93 + .07 * sin(vTP.y * 13. + sin(vTP.x * 1.7 + vTP.z * 1.3) * 3.5 + sin(vTP.z * 3.1) * 1.2);   // rock layers on steep slopes
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.95, .92, .88) * band, steep * .55 * (1. - smoothstep(.7, .9, lum)));
+          float snowK = smoothstep(.72, .9, lum);   // snow: a touch cooler and less glaring, with soft drifts from the detail texture
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(.88, .92, .98) * (.84 + .2 * top), snowK); }   // a painter's grade: calmer, slightly warmer ground colours`);
     };
     this.waterMat = makeWaterMaterial(world); this.riverMat = this.waterMat;
     this.propMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); // leaves and fronds are seen from both sides

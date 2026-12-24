@@ -5,12 +5,12 @@ import { TAU, clamp, lerp, angLerp, smooth, Grid, loadSave, writeSave, loadV1Des
 import { WORLD, QUALITY, DEFAULT_DESIGN, POWERS, TERRITORY, STAGES, PARTS, SIZE_K } from './config.js';
 import { generateWorld } from './worldgen.js';
 import { Terrain } from './terrain.js';
-import { buildSettlements } from './settlements.js';
+import { buildSettlements, animateMills } from './settlements.js';
 import { Grass } from './grass.js';
 import { makeDragon, disposeDragon, animDragon, loadAssets, mesh, drawingModels, cloudModels, propModels, variantsOf } from './models.js';
 import { Particles, Weather, Sky } from './fx.js';
 import { Humans, makeQuest, BOND_NAMES } from './humans.js';
-import { Critters, Pickups } from './critters.js';
+import { Critters, Pickups, SPECIES } from './critters.js';
 import { Rivals, Contest, CONTEST_INFO, canChallenge } from './rivals.js';
 import { Player, P, S, partOf } from './player.js';
 import { ctrl, keys, initInput } from './input.js';
@@ -69,6 +69,7 @@ cScene.add(new THREE.HemisphereLight('#fff6e0', '#c98b5a', .95));
 const cFx = new Particles(cScene, 200);
 let DR = null;
 function newDragon(scene) { disposeDragon(DR); DR = makeDragon(save.design); game.dragon = DR; scene.add(DR.g); game.player.refresh(); }
+game.saveNow = () => saveNow();
 game.designChanged = cat => { save.design = Object.assign({}, save.design); const yaw = DR ? DR.g.rotation.y : 0; newDragon(cScene); DR.g.rotation.y = yaw; if (cat) (DR.parts[cat] || []).forEach(o => { o.userData.pop = 0; o.userData.bs = o.scale.x; o.scale.setScalar(.01); }); saveNow(); };
 game.startCustomizer = () => { game.phase = 'custom'; ui.closeAll(); newDragon(cScene); ui.showCustomizer(!!(save.seed && save.state)); layout(); };
 game.applyStage = () => { if (!DR) return; P.size = STAGES[S.stage].size; DR.headInner.scale.setScalar([1.3, 1.12, 1][S.stage]); DR.wings.forEach(w => w.scale.setScalar([.55, .8, 1][S.stage])); DR.g.scale.setScalar(P.size); };
@@ -96,7 +97,7 @@ async function buildWorld(seed) {
   game.colliders = new Grid(world.size, 32);
   ui.loading(true, null, 'Building cities and castles', .82); await new Promise(r => setTimeout(r, 0));
   const st = buildSettlements(world, scene, game.colliders);
-  game.beacons = st.beacons; game.shelters = st.shelters;
+  game.beacons = st.beacons; game.shelters = st.shelters; game.settle = st;
   game.townMeshes = st.meshes.map(m => { m.updateMatrixWorld(true); const bs = (m.geometry.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere)); return { m, c: bs.center.clone().applyMatrix4(m.matrixWorld), r: bs.radius * Math.max(m.scale.x, m.scale.y, m.scale.z) }; });
   for (const b of st.beacons) if ((save.beacons || []).includes(b.s.name)) b.lit = true;
   humans = new Humans(game, st.humans, Math.min(Q.humans, 140)); game.humans = humans;
@@ -270,7 +271,7 @@ function feed(food, water, grow, msg, color) {
   if (S.stage < 2) S.growth += g; game.sound(520 + Math.random() * 200, .14, 'sine', .08); fx.emit(game.player.mouthPos().clone(), color, 10, 3, .3 * P.size + .1, .6, 4); ui.toast(msg + (S.stage < 2 ? ` (+${Math.round(g)} grow)` : ''), 1.6);
 }
 function eatFood(f) { f.alive = false; f.t = f.golden ? 120 : 60; if (f.golden) feed(40, 10, 50, 'Golden fruit!', '#ffd23f'); else feed(25, 4, 22, 'Yum, fruit', [f.color, '#fff3a0']); }
-function eatCritter(c) { critters.catch(c.o); if (c.type === 'fish') feed(32, 6, 28, 'Caught a fish!', ['#ff8c3a', '#7ad3ff']); else feed(38, 0, 32, 'Caught a puffhopper!', ['#ffffff', '#ffe6a1']); questCatch(c.type === 'fish' ? 'fish' : 'land'); if (game.contest) game.contest.caught(); }
+function eatCritter(c) { critters.catch(c.o); const S = SPECIES[c.type] || SPECIES.rabbit; feed(S.food[0], S.food[1], S.food[2], `Caught a ${S.name}!`, S.fx); questCatch(c.type); if (game.contest) game.contest.caught(); }
 function atWater() {
   const w = game.world, wl = w.waterAt(P.pos.x, P.pos.z);
   if (P.mode === 'swim' || (w.heightAt(P.pos.x, P.pos.z) < wl - .1 && P.pos.y - wl < 2.5)) return true;
@@ -306,7 +307,7 @@ game.questLine = () => {
   if (q.type === 'water') return q.done ? `Fields watered! Tell ${q.from}` : `Job: water the fields at ${q.from}`;
   return '';
 };
-function questCatch(kind) { const q = save.quest; if (q && q.type === 'hunt' && q.kind === kind && q.have < q.need) { q.have++; if (q.have >= q.need) ui.toast(`That's enough! Go back to ${q.from}.`, 2.5); } }
+function questCatch(kind) { const q = save.quest; if (q && q.type === 'hunt' && (q.kind === kind || (q.kind === 'land' && kind === 'rabbit')) && q.have < q.need) { q.have++; if (q.have >= q.need) ui.toast(`That's enough! Go back to ${q.from}.`, 2.5); } }
 // Where the current job or challenge wants the dragon to go (not while hunting: prey moves about)
 game.goal = () => {
   const c = game.contest;
@@ -446,7 +447,7 @@ function stepGame(dt) {
   game.dayT += dt / 720; // 12 minute days
   if (!S.dead) {
     game.player.update(dt);
-    bTimer -= dt; if (bTimer <= 0) { bTimer = .3; const nb = w.biomeAt(P.pos.x, P.pos.z); if (nb !== game.curBiome) { game.curBiome = nb; const c = game.player.comfort(P.mode === 'swim' ? 'ocean' : nb); if (c === 'harsh') ui.toast(`Not comfy for your ${partOf(save.design, 'cover').name.toLowerCase()}. You'll get hungry and thirsty faster here.`, 3.2); } }
+    bTimer -= dt; if (bTimer <= 0) { bTimer = .3; const nb = w.biomeAt(P.pos.x, P.pos.z); if (nb !== game.curBiome) { game.curBiome = nb; const c = game.player.comfort(P.mode === 'swim' ? 'ocean' : nb); if (c === 'harsh') ui.toast(`Not comfy for your ${partOf(save.design, 'cover').name.toLowerCase()}. You'll get hungry faster here.`, 3.2); } }
     game.player.survival(dt);
     if (ctrl.grabPressed && !game.paused) { const t = game.findTarget(); if (t) t.act(); else ui.toast('Nothing to grab here', 1.2); }
     DR.breathing = !!(ctrl.tBreath || keys.KeyF); if (DR.breathing) game.player.breath(dt);
@@ -484,7 +485,7 @@ function stepGame(dt) {
   if (game.contest) game.contest.update(dt);
   terrain.update(cam.position);
   if (game.grass) game.grass.update(P.pos, game.paused ? 0 : dt);
-  humans.update(dt); critters.update(dt); pickups.update(dt); rivals.update(dt);
+  humans.update(dt); critters.update(dt); if (game.settle) animateMills(game.settle, game.T); pickups.update(dt); rivals.update(dt);
   // lit beacons
   for (const b of game.beacons) if (b.lit && Math.random() < dt * 20 && Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 400) fx.emit(new V3(b.x, b.y, b.z), ['#ff5a14', '#ffb03a', '#ffe27a'], 1, 1, 1.2, 1, -3);
   // mist over waterfalls and rapids

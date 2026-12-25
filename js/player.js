@@ -2,7 +2,7 @@
 // growth, grabbing (eat, drink, talk, rest, carry), breath, death and the nest.
 
 import { TAU, clamp, lerp, angLerp } from './core.js';
-import { WORLD, STAGES, POWERS, abilities, PARTS } from './config.js';
+import { WORLD, STAGES, POWERS, abilities, PARTS, GROW } from './config.js';
 import { collide } from './settlements.js';
 const THREE = window.THREE;
 const V3 = THREE.Vector3;
@@ -207,8 +207,11 @@ export class Player {
     else if (S.oxy <= 0) { S.health -= 12 * dt; S.lastHurt = 'oxy'; }
     else if (S.food > 50 && S.water > 50) S.health = Math.min(100, S.health + 3 * dt);
     if (S.food < 25) g.hint('lowfood', 'Getting hungry. Look for fruit, small animals or fish', 2.5);
-    if (S.stage < 2 && S.food > 40 && S.water > 40) S.growth += 1.2 * dt;
-    if (S.stage < 2 && S.growth >= 100) this.growUp();
+    if (S.stage < 2 && S.food > 40 && S.water > 40) S.growth += GROW.passive * dt;   // slow on its own: eating is what makes a dragon grow
+    if (S.stage < 2 && S.growth >= 100) {
+      if (g.inside) { S.growth = 100; if (!g.growWait) { g.growWait = true; g.toast("It's time to grow up and fly away.", 4); } }   // grows once back outside
+      else this.growUp();
+    }
     if (S.health <= 0) this.die();
   }
   growUp() {
@@ -230,7 +233,8 @@ export class Player {
   }
   respawn() {
     const g = this.g, n = g.save.nest;
-    S.stage = /[?&]grown/.test(location.search) ? 2 : 0; S.growth = 0; // ?grown: start grown up, for testing S.food = 100; S.water = 100; S.health = 100; S.dead = false; S.lastHurt = '';
+    S.stage = /[?&]grown/.test(location.search) ? 2 : 0; S.growth = 0;   // ?grown: start grown up, for testing
+    S.food = 100; S.water = 100; S.health = 100; S.dead = false; S.lastHurt = '';
     this.refresh(); S.oxy = this.A.oxy;
     P.pos.set(n.x, n.y + .12, n.z); P.vel.set(0, 0, 0); P.mode = 'ground'; P.tree = null; P.yaw = 0;
     g.applyStage();

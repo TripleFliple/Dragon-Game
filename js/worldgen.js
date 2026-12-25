@@ -514,6 +514,22 @@ export async function generateWorld(seed, onProgress = () => { }) {
     if (g < -20) continue;
     w.treasures.push({ id: 'g' + w.treasures.length, kind: TK[b] || 'gem', x, z, y: Math.max(g, b === 'ocean' ? g : g) + .4 });
   }
+  // ---------- 11. the great city in the clouds: one giant floating island out over the sea ----------
+  // placed last, from its own random numbers, so everything else in an existing world stays where it was
+  { const gr = rng(seed * 131 + 17), GR = 125, cands = [];
+    const sea = (x, z, R) => { for (let k = 0; k < 24; k++) { const a = k / 24 * TAU; for (const f of [0, .5, 1]) if (w.heightAt(x + Math.cos(a) * R * f, z + Math.sin(a) * R * f) > -2) return false; } return true; };
+    for (const lim of [1060, 1160, 1260]) for (let tries = 0; tries < 900 && cands.length < 40; tries++) {   // well inside the storm; further out only if the sea is all out there
+      if (tries === 0 && cands.length) break;
+      const a = gr() * TAU, rr = Math.sqrt(gr()) * (lim - GR), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+      if (!sea(x, z, lim < 1200 ? GR * .7 : GR + 50) || !farFrom(x, z, S.sky, GR + 260)) continue;
+      let near = 1e9; for (let k = 0; k < 16; k++) { const a = k / 16 * TAU; for (let d = GR + 60; d < GR + 560; d += 50) if (w.heightAt(x + Math.cos(a) * d, z + Math.sin(a) * d) > 1) { near = Math.min(near, d); break; } }
+      cands.push({ x, z, near });
+    }
+    cands.sort((a, b) => Math.abs(a.near - (GR + 170)) - Math.abs(b.near - (GR + 170)));   // out at sea, but in sight of the coast
+    let c = cands[0];
+    for (let tries = 0; !c && tries < 900; tries++) { const a = gr() * TAU, rr = Math.sqrt(gr()) * 900, x = Math.cos(a) * rr, z = Math.sin(a) * rr; if (farFrom(x, z, S.sky, GR + 260)) c = { x, z }; }   // no sea at all: over the land then
+    if (c) S.sky.push({ kind: 'sky', great: true, x: c.x, z: c.z, r: GR, y: 205 + gr() * 25, name: placeName(gr) + ' the Great', rot: gr() * TAU });
+  }
   onProgress('Ready', 1);
   return w;
 }

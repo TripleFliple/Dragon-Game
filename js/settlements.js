@@ -31,7 +31,7 @@ const cylU = (seg = 10) => new THREE.CylinderGeometry(1, 1, 1, seg).translate(0,
 const coneU = (seg = 10) => new THREE.ConeGeometry(1, 1, seg).translate(0, .5, 0);
 
 export function buildSettlements(world, scene, colliders) {
-  const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [], mills: [] };
+  const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [], mills: [], falls: [], portals: [] };
   // floating islands: calm the bright lime grass of the island models a little (once per material), to sit with the graded ground
   if (propModels.island) for (const v of variantsOf(propModels.island)) for (const part of v.parts) { const m = part.mat; if (m && m.color && !m.userData.graded) { m.color.multiply(new THREE.Color(.9, .8, .76)); m.userData.graded = true;
       // grass on top gets soft patches of light and dark, so it isn't one flat colour up close
@@ -88,7 +88,7 @@ export function buildSettlements(world, scene, colliders) {
     const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
     const W = (lx, lz) => [s.x + lx * cs + lz * sn, s.z - lx * sn + lz * cs];
     const dome = (d, R) => .06 * R * Math.max(0, 1 - (d / R) ** 2);   // island tops rise gently toward the middle
-    const ground = (x, z) => s.kind === 'sky' ? s.y + dome(Math.hypot(x - s.x, z - s.z), s.r) : Math.max(world.heightAt(x, z), 0.2);
+    const ground = (x, z) => s.great ? s.y : s.kind === 'sky' ? s.y + dome(Math.hypot(x - s.x, z - s.z), s.r) : Math.max(world.heightAt(x, z), 0.2);
     // add an oriented box piece + collider. local pos, size, yaw
     const addBox = (lx, lz, w, d, h, color, yaw = 0, y0 = null, solid = true, roofColor = null, roofH = 0) => {
       const [x, z] = W(lx, lz), g = y0 ?? ground(x, z) - .3;
@@ -190,7 +190,7 @@ export function buildSettlements(world, scene, colliders) {
       if (v === 5) out.mills.push({ x, y: g, z, yaw: s.rot + yaw, k, spin: (x * 7.1 + z) % 6.28 });
     };
     const addHouse = (lx, lz, yaw, sky = false, special = -1) => {
-      const w = r.range(6, 9.5), d = r.range(5.5, 8), h = r.range(3.6, 6.5);
+      const hk = s.great ? 1.35 : 1, w = r.range(6, 9.5) * hk, d = r.range(5.5, 8) * hk, h = r.range(3.6, 6.5);   // the great city builds bigger
       const cm = propModels.cottage;
       if (cm) { // pipeline cottage, stretched to this footprint (one instanced draw per look per town)
         const [x, z] = W(lx, lz), vs = variantsOf(cm), kind = sky ? 'sky' : s.kind, n = built++;
@@ -204,6 +204,10 @@ export function buildSettlements(world, scene, colliders) {
         cottages.push({ x, y: g, z, yaw: s.rot + yaw, sx, sy, sz, v });
         colliders.add({ x, z, ang: s.rot + yaw, hx: v >= 4 ? sz0.x * sx / 2 : w / 2, hz: v >= 4 ? sz0.z * sz / 2 : d / 2, bottom: g, top: g + sz0.y * sy * (v === 5 ? .55 : .62), s });
         houses.push([x + Math.sin(s.rot + yaw) * (d / 2 + 1.6), z + Math.cos(s.rot + yaw) * (d / 2 + 1.6)]);  // in front of the door
+        // many homes can be visited, by a dragon small enough to fit through the door
+        const hh = Math.abs(Math.sin(x * 91.7 + z * 47.3) * 43758.5) % 1;
+        if (v < 4 && !sky && hh < .45) { const yw = s.rot + yaw, dd = (v >= 4 ? sz0.z * sz : d) / 2, sy0 = Math.sin(yw), cy0 = Math.cos(yw);
+          out.portals.push({ id: 'home', place: 'home', seed: Math.floor(hh * 1e6), maxStage: 0, name: 'A cosy home', x: x + sy0 * (dd + .15), z: z + cy0 * (dd + .15), y: g + .3, r: 1.1, ry: 2.2, out: { x: x + sy0 * (dd + 1.9), y: g + .6, z: z + cy0 * (dd + 1.9), yaw: yw } }); }
         return;
       }
       const g = addBox(lx, lz, w, d, h, sky ? r.pick(SKYW) : r.pick(WALLS), yaw, sky ? s.y + 1 : null, true, sky ? r.pick(SKYR) : r.pick(ROOFS), r.range(2.2, 3.4));
@@ -322,6 +326,87 @@ export function buildSettlements(world, scene, colliders) {
       const [fx, fz] = W(s.r * .7, 0); spots.push([fx, fz]);
       // a windmill out past the houses, on dry ground
       for (let k = 0; k < 6; k++) { const a = 2.4 + k * 1.05, d = s.r + 10, mx = Math.cos(a) * d, mz = Math.sin(a) * d, [wx2, wz2] = W(mx, mz); if (world.heightAt(wx2, wz2) > world.waterAt(wx2, wz2) + 1) { placeSpecial(mx, mz, face(mx, mz, 0, 0) + Math.PI, 5); break; } }
+    } else if (s.kind === 'sky' && s.great) {
+      // ---- the great city in the clouds: a walled stone plateau on a giant rock, wide streets, a palace, waterfalls into the sea ----
+      const R = s.r, [cx, cz] = W(0, 0), Y = s.y, PAVE = '#c9c1b3', ST = '#a39a8d', WALLC = '#b9b0a2';
+      const im = propModels.island;
+      if (im) { const v = variantsOf(im)[0], k = R * .92 / 10;
+        for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(cx, Y - 8, cz); m.rotation.y = s.rot; m.scale.set(k, k * .75, k); scene.add(m); out.meshes.push(m); } }
+      P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 72).translate(0, .5, 0), c: WALLC, p: [cx, Y - 12, cz], s: [R * .96, 11.7, R * .96] });   // the city's stone platform
+      P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 72).translate(0, .5, 0), c: '#76a04f', p: [cx, Y - .5, cz], s: [R * .955, .42, R * .955] });   // lawns between the streets
+      // the ground to stand on, in small tiles (the collider grid only finds things by their middle)
+      for (let ix = -R; ix <= R; ix += 15) for (let iz = -R; iz <= R; iz += 15) { const d = Math.hypot(ix, iz); if (d > R * .97) continue;
+        colliders.add({ x: cx + ix, z: cz + iz, r: 11.5, bottom: Y - 40, top: Y, s, island: true }); }
+      const AV = [0, 1, 2, 3, 4, 5].map(k => k / 6 * TAU + .26), FALLS = [0, 2, 4].map(k => AV[k] + TAU / 12);   // six avenues; waterfalls between some of them
+      const angGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+      const nearAvenue = (lx, lz, pad) => { const d = Math.hypot(lx, lz), a = Math.atan2(lz, lx); return AV.some(t => angGap(a, t) < Math.PI / 2 && Math.abs(Math.sin(a - t)) * d < pad); };
+      const nearFall = (lx, lz, pad) => { const d = Math.hypot(lx, lz), a = Math.atan2(lz, lx); return d > 76 && FALLS.some(t => angGap(a, t) < Math.PI / 2 && Math.abs(Math.sin(a - t)) * d < pad); };
+      const strip = (lx0, lz0, lx1, lz1, wd, c, y = Y - .1, h = .14) => { const [x0, z0] = W(lx0, lz0), [x1, z1] = W(lx1, lz1), L = Math.hypot(x1 - x0, z1 - z0);
+        P.push({ g: BOX, c, p: [(x0 + x1) / 2, y, (z0 + z1) / 2], r: [0, Math.atan2(-(z1 - z0), x1 - x0), 0], s: [L + .2, h, wd] }); };
+      // streets: two ring boulevards and six avenues, all wide enough for a grown dragon
+      for (const rr of [36, 82]) for (let k = 0; k < 64; k++) { const a0 = k / 64 * TAU, a1 = (k + 1) / 64 * TAU; strip(Math.cos(a0) * rr, Math.sin(a0) * rr, Math.cos(a1) * rr, Math.sin(a1) * rr, 13, ST); }
+      for (const a of AV) strip(Math.cos(a) * 24, Math.sin(a) * 24, Math.cos(a) * R * .95, Math.sin(a) * R * .95, 13, ST);
+      // a low parapet round the rim, open where the avenues and waterfalls meet the edge
+      for (let k = 0; k < 150; k++) { const a = (k + .5) / 150 * TAU, lx = Math.cos(a) * R * .95, lz = Math.sin(a) * R * .95;
+        if (AV.some(t => angGap(a, t) < .07) || FALLS.some(t => angGap(a, t) < .05)) continue;
+        const [x, z] = W(lx, lz); P.push({ g: BOX, c: WALLC, p: [x, Y - .2, z], r: [0, -a + s.rot + Math.PI / 2, 0], s: [R * TAU / 150 * .98, 1.3, .9] }); }
+      // the palace in the middle: a terrace, a great hall and five towers
+      P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 40).translate(0, .5, 0), c: PAVE, p: [cx, Y - .3, cz], s: [27, 1.1, 27] });
+      P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 40).translate(0, .5, 0), c: WALLC, p: [cx, Y + .5, cz], s: [20, 1.4, 20] });
+      colliders.add({ x: cx, z: cz, r: 20, bottom: Y, top: Y + 1.9, s });
+      const pw = r.pick(SKYW), pr = r.pick(['#7ab8ff', '#5a7fd0', '#b39ddb']);
+      addBox(0, 0, 22, 15, 11, pw, 0, Y + 1.9, true, pr, 6);
+      for (const [tx, tz] of [[-12, -9], [12, -9], [-12, 9], [12, 9]]) addTower(tx, tz, 3.2, 20, pw, pr, Y + 1.9);
+      addTower(0, -2, 4.6, 31, pw, pr, Y + 1.9);
+      const [gx, gz] = W(0, 18); spots.push([gx, gz]);
+      // houses facing the streets, in rings
+      const ring = (rr, inward) => { const n = Math.floor(rr * TAU / 14.5);
+        for (let k = 0; k < n; k++) { const a = (k + .5) / n * TAU, lx = Math.cos(a) * rr, lz = Math.sin(a) * rr;
+          if (nearAvenue(lx, lz, 12.5) || nearFall(lx, lz, 11)) continue;
+          addHouse(lx, lz, face(lx, lz, inward ? 0 : lx * 2, inward ? 0 : lz * 2), true); } };
+      ring(48.5, true); ring(68.5, false); ring(95.5, true);
+      // a few tall towers among the houses for the skyline
+      for (let k = 0; k < 6; k++) { const a = AV[k] + TAU / 12 * (k % 2 ? 1 : -1) * .45, d = k % 2 ? 58 : 99; if (nearFall(Math.cos(a) * d, Math.sin(a) * d, 9)) continue; addTower(Math.cos(a) * d, Math.sin(a) * d, r.range(2.4, 3.2), r.range(16, 24), r.pick(SKYW), r.pick(SKYR), Y); }
+      // parks between the boulevards: lawns, trees and flowers
+      { const rr = rng((s.x * 7919 ^ s.z * 104729) | 0);
+        for (let k = 0; k < 6; k++) { const a = AV[k] + TAU / 12, d = 59, [px, pz] = W(Math.cos(a) * d, Math.sin(a) * d);
+          P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 20).translate(0, .5, 0), c: '#6fa64a', p: [px, Y - .15, pz], s: [8.5, .28, 8.5] });
+          for (let j = 0; j < 3; j++) { const b = rr() * TAU, e = rr.range(2, 6); addTreeAt(px + Math.cos(b) * e, pz + Math.sin(b) * e, Y - .2, rr); }
+          spots.push([px + 9, pz]); }
+        for (let k = 0; k < 22; k++) { const a = rr() * TAU, d = rr.range(106, 113); if (nearAvenue(Math.cos(a) * d, Math.sin(a) * d, 9) || nearFall(Math.cos(a) * d, Math.sin(a) * d, 8)) continue; const [tx, tz] = W(Math.cos(a) * d, Math.sin(a) * d); addTreeAt(tx, tz, Y - .2, rr); } }
+      // waterfalls: a canal from the outer boulevard to a stone spout past the rim, then a long fall into the sea
+      for (const a of FALLS) {
+        const ca = Math.cos(a), sa = Math.sin(a);
+        strip(ca * 88, sa * 88, ca * R * 1.03, sa * R * 1.03, 12, WALLC, Y - .6, .8);                     // stone channel and spout
+        strip(ca * 88, sa * 88, ca * R * 1.03, sa * R * 1.03, 10, '#5aa6d6', Y - .05, .12);                // water in it
+        for (const o of [-5.6, 5.6]) strip(ca * 88 - sa * o, sa * 88 + ca * o, ca * R * 1.03 - sa * o, sa * R * 1.03 + ca * o, .9, WALLC, Y - .2, 1);
+        const [fx, fz] = W(ca * R * 1.03, sa * R * 1.03);
+        const wx = fx - cx, wz = fz - cz, wl = Math.hypot(wx, wz);
+        out.falls = out.falls || []; out.falls.push({ x: fx, z: fz, y: Y + .2, dx: wx / wl, dz: wz / wl, w: 10 });
+        spots.push(W(ca * 76, sa * 76));
+      }
+      for (const a of AV) spots.push(W(Math.cos(a) * 82, Math.sin(a) * 82), W(Math.cos(a) * 36, Math.sin(a) * 36));
+      // ways inside: the palace door, the giant sewer pipe in the rock below, and a drain cover in the street
+      { const wyaw = (lx, lz) => { const wx = lx * cs + lz * sn, wz = -lx * sn + lz * cs; return Math.atan2(wx, wz); };
+        const [dx, dz] = W(0, 7.62); P.push({ g: BOX, c: '#3a2a1e', p: [dx, Y + 1.9, dz], r: [0, s.rot, 0], s: [3.6, 5, .25] });
+        P.push({ g: BOX, c: '#d8b24a', p: [dx, Y + 6.9, dz], r: [0, s.rot, 0], s: [4.4, .5, .3] });
+        const [ox, oz] = W(0, 12);
+        out.portals.push({ id: 'palace', place: 'palace', name: 'The palace of ' + s.name.replace(' the Great', ''), x: dx, z: dz, y: Y + 2.4, r: 2.6, ry: 3, out: { x: ox, y: Y + 2, z: oz, yaw: wyaw(0, 1) } });
+        const pa = AV[3] + TAU / 12, pc = Math.cos(pa), ps = Math.sin(pa), py = Y - 36, PR = 6.5;
+        const [mx, mz] = W(pc * 130, ps * 130), [bx, bz] = W(pc * 92, ps * 92), yawP = wyaw(pc, ps);
+        const pipe = new THREE.Mesh(new THREE.CylinderGeometry(PR, PR, 40, 24, 1, true).rotateX(Math.PI / 2).translate(0, 0, -20), new THREE.MeshLambertMaterial({ color: '#77706a', side: THREE.DoubleSide }));
+        pipe.position.set(mx, py, mz); pipe.rotation.y = yawP; scene.add(pipe); out.meshes.push(pipe);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(PR + .4, .9, 8, 24), new THREE.MeshLambertMaterial({ color: '#5f5953' })); rim.position.set(mx, py, mz); rim.rotation.y = yawP; scene.add(rim); out.meshes.push(rim);
+        const dark = new THREE.Mesh(new THREE.CircleGeometry(PR, 24), new THREE.MeshBasicMaterial({ color: '#0b0d0a' })); dark.position.set(mx - Math.sin(yawP) * 14, py, mz - Math.cos(yawP) * 14); dark.rotation.y = yawP; scene.add(dark); out.meshes.push(dark);
+        out.falls.push({ x: mx + Math.sin(yawP) * .5, z: mz + Math.cos(yawP) * .5, y: py - PR + 1.2, dx: Math.sin(yawP), dz: Math.cos(yawP), w: 6 });
+        const [ex, ez] = W(pc * 140, ps * 140);
+        out.portals.push({ id: 'pipe', place: 'sewer', name: 'Into the great pipe...', x: mx - Math.sin(yawP) * 2, z: mz - Math.cos(yawP) * 2, y: py, r: PR, ry: PR, out: { x: ex, y: py, z: ez, yaw: yawP, air: true } });
+        void bx; void bz;
+        const ma = AV[3], [hx, hz] = W(Math.cos(ma) * 58, Math.sin(ma) * 58);
+        P.push({ g: new THREE.CylinderGeometry(1, 1, 1, 20).translate(0, .5, 0), c: '#3d3a35', p: [hx, Y - .05, hz], s: [1.7, .12, 1.7] });
+        for (let k = -2; k <= 2; k++) P.push({ g: BOX, c: '#5f5a52', p: [hx + Math.cos(s.rot) * k * .55, Y - .04, hz - Math.sin(s.rot) * k * .55], r: [0, s.rot, 0], s: [.18, .14, 3 * Math.sqrt(1 - (k / 2.9) ** 2)] });
+        const [qx, qz] = W(Math.cos(ma) * 58 + 3.5, Math.sin(ma) * 58);
+        out.portals.push({ id: 'manhole', place: 'sewer', name: 'Down the drain...', x: hx, z: hz, y: Y, r: 1.4, ry: 1.5, out: { x: qx, y: Y + .2, z: qz, yaw: wyaw(1, 0) } }); }
     } else if (s.kind === 'sky') {
       const R = s.r, [cx, cz] = W(0, 0);
       if (!addIsland(cx, cz, s.y, R, [0, 1, 3][Math.floor(r() * 3)], s.rot, s)) {
@@ -365,11 +450,57 @@ export function buildSettlements(world, scene, colliders) {
       geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), rad + 20); // whole town, for frustum culling
       scene.add(im); out.meshes.push(im);
     }
+    // ---- everyday things around town, from their own random numbers (so the town's layout stays the same) ----
+    if (s.kind !== 'sky' || s.great) {
+      const dr = rng((Math.floor(s.x * 31 + s.z * 17) ^ world.seed) + 77);
+      const free = (x, z, rad) => { let ok = true; colliders.query(x, z, rad + 14, c => {
+        let hit; if (c.hx !== undefined) { const dx = x - c.x, dz = z - c.z, ca = Math.cos(c.ang || 0), sa = Math.sin(c.ang || 0), u = dx * ca - dz * sa, v = dx * sa + dz * ca; hit = Math.abs(u) < c.hx + rad && Math.abs(v) < c.hz + rad; }
+        else hit = !c.island && Math.hypot(c.x - x, c.z - z) < (c.r || 0) + rad;
+        if (hit) { ok = false; return false; } }); return ok; };
+      const gy = (x, z) => ground(x, z);
+      const lamp = (x, z) => { const g = gy(x, z) - .1;
+        P.push({ g: CYL6, c: '#2f2a26', p: [x, g, z], s: [.09, 3.3, .09] }); P.push({ g: CYL6, c: '#2f2a26', p: [x, g, z], s: [.2, .35, .2] });
+        P.push({ g: BOX, c: '#ffe7a3', p: [x, g + 3.3, z], s: [.42, .5, .42] }); P.push({ g: CONE, c: '#2f2a26', p: [x, g + 3.78, z], s: [.36, .35, .36] });
+        colliders.add({ x, z, r: .25, bottom: g, top: g + 4, s }); };
+      const garden = (x, z, yaw, flowers) => { const g = gy(x, z) - .05, c = Math.cos(yaw), sn2 = Math.sin(yaw), at = (u, v) => [x + u * c + v * sn2, z - u * sn2 + v * c], W2 = 2.4, D2 = 1.7;
+        P.push({ g: BOX, c: '#5e4a36', p: [x, g - .05, z], r: [0, yaw, 0], s: [W2 * 2 - .2, .16, D2 * 2 - .2] });                                   // dug soil
+        for (let i = 0; i < 4; i++) for (let j = 0; j < 6; j++) { const [px, pz] = at(-W2 + .55 + j * .75, -D2 + .5 + i * .8), col = flowers ? ['#e86a8a', '#f0c94a', '#ffffff', '#b58ae8', '#ff8f5a'][(i + j) % 5] : ['#5f9a3a', '#7ab04a', '#4f8a36'][(i * 7 + j) % 3];
+          P.push({ g: BOX, c: flowers ? '#4f8a3a' : col, p: [px, g + .1, pz], r: [0, yaw + j, 0], s: [.32, flowers ? .3 : .38, .32] }); if (flowers) P.push({ g: BOX, c: col, p: [px, g + .4, pz], r: [0, yaw + j, 0], s: [.22, .16, .22] }); }
+        for (const [u0, v0, u1, v1] of [[-W2, -D2, W2, -D2], [W2, -D2, W2, D2], [W2, D2, -W2, D2], [-W2, D2, -W2, -D2]]) {            // a little fence round it
+          const L = Math.hypot(u1 - u0, v1 - v0), n = Math.round(L / 1.2);
+          for (let k = 0; k <= n; k++) { const [px, pz] = at(u0 + (u1 - u0) * k / n, v0 + (v1 - v0) * k / n); P.push({ g: BOX, c: '#8a6a48', p: [px, g, pz], s: [.12, .8, .12] }); }
+          const [mx, mz] = at((u0 + u1) / 2, (v0 + v1) / 2); P.push({ g: BOX, c: '#9a7a54', p: [mx, g + .55, mz], r: [0, yaw + Math.atan2(-(v1 - v0), u1 - u0), 0], s: [L, .08, .06] }); }
+        colliders.add({ x, z, ang: yaw, hx: W2, hz: D2, bottom: g, top: g + .8, s }); };
+      const barrels = (x, z) => { const g = gy(x, z) - .05; for (let k = 0; k < 3; k++) { const a = dr() * TAU, d = k ? .7 : 0; P.push(k === 2 ? { g: BOX, c: '#9a7448', p: [x + Math.cos(a) * d, g, z + Math.sin(a) * d], r: [0, dr() * 3, 0], s: [.65, .55, .65] } : { g: CYL, c: '#7a5634', p: [x + Math.cos(a) * d, g, z + Math.sin(a) * d], s: [.33, .85, .33] }); }
+        colliders.add({ x, z, r: 1, bottom: g, top: g + .9, s }); };
+      // streetlamps by the doors, barrels and crates here and there
+      houses.forEach((d, i) => { if (i % 2 && s.kind !== 'city') return; for (let t = 0; t < 4; t++) { const a = dr() * TAU, x = d[0] + Math.cos(a) * 2.4, z = d[1] + Math.sin(a) * 2.4; if (free(x, z, .6)) { lamp(x, z); break; } } });
+      houses.forEach((d, i) => { if (i % 3 !== 1) return; const a = dr() * TAU, x = d[0] + Math.cos(a) * 3.2, z = d[1] + Math.sin(a) * 3.2; if (free(x, z, 1.2)) barrels(x, z); });
+      if (s.kind === 'village' || s.kind === 'fort') {
+        // gardens beside the homes, a market by the green, and a well
+        houses.forEach((d, i) => { if (i % 2) return; for (let t = 0; t < 5; t++) { const a = dr() * TAU, dd = dr.range(5, 8), x = d[0] + Math.cos(a) * dd, z = d[1] + Math.sin(a) * dd; if (free(x, z, 3.2)) { garden(x, z, dr() * TAU, dr() < .4); break; } } });
+        for (let k = 0, made = 0; k < 12 && made < 3; k++) { const a = dr() * TAU, dd = dr.range(6, s.r * .5), lx = Math.cos(a) * dd, lz = Math.sin(a) * dd, [x, z] = W(lx, lz); if (free(x, z, 2.6)) { addStall(lx, lz, a + Math.PI, dr.pick(['#c0392b', '#e0a922', '#2e7fb8', '#3f9a4a', '#8e44ad']), made); made++; } }
+        { const [x, z] = W(0, 0); if (free(x, z, 1.6)) { const g = gy(x, z) - .1; P.push({ g: CYL, c: '#9a9286', p: [x, g, z], s: [1.1, .9, 1.1] }); P.push({ g: CYL, c: '#3a6a8a', p: [x, g + .7, z], s: [.85, .22, .85] });
+          for (const o of [-.9, .9]) P.push({ g: BOX, c: '#6b4a32', p: [x + o, g, z], s: [.14, 2.4, .14] }); P.push({ g: GAB, c: '#8a3f3f', p: [x, g + 2.4, z], s: [2.4, .8, 1.6] }); colliders.add({ x, z, r: 1.2, bottom: g, top: g + 2.6, s }); } }
+      }
+      if (s.kind === 'village' || s.kind === 'city') {
+        // farmsteads out in the countryside around the town: a cottage with a garden
+        for (let k = 0, made = 0; k < 30 && made < (s.kind === 'city' ? 5 : 3); k++) {
+          const a = dr() * TAU, dd = s.r + dr.range(28, 90), x = s.x + Math.cos(a) * dd, z = s.z + Math.sin(a) * dd, h = world.heightAt(x, z);
+          if (h < 1.5 || h > 70 || Math.abs(world.heightAt(x + 5, z) - world.heightAt(x - 5, z)) > 2.2 || Math.abs(world.heightAt(x, z + 5) - world.heightAt(x, z - 5)) > 2.2) continue;
+          if (world.waterAt(x, z) > h - .3 || world.settlementAt(x, z, 12) || !free(x, z, 9)) continue;
+          const yaw = Math.atan2(s.x - x, s.z - z) + dr.range(-.4, .4);
+          addCottageAt(x, z, h - .3, yaw, dr.range(6, 7.5), dr.range(5.5, 6.5));
+          const gx = x + Math.cos(yaw) * 6.5, gz = z - Math.sin(yaw) * 6.5; if (free(gx, gz, 3)) garden(gx, gz, yaw, dr() < .3);
+          made++;
+        }
+      }
+    }
     if (!P.length) continue;
     const m = new THREE.Mesh(mergePieces(P), mat); scene.add(m); out.meshes.push(m); s.mesh = m;
     s.spots = spots.length ? spots : [W(0, 0)]; s.doors = houses.length ? houses : s.spots;
     // people
-    const count = { city: r.int(24, 34), fort: r.int(7, 10), village: r.int(6, 10), sky: r.int(5, 8) }[s.kind];
+    const count = { city: r.int(24, 34), fort: r.int(7, 10), village: r.int(6, 10), sky: s.great ? 36 : r.int(5, 8) }[s.kind];
     s.humans = [];
     for (let k = 0; k < count; k++) {
       const home = r.pick(s.doors), role = s.kind === 'fort' ? 'guard' : (k === 0 && s.shelter ? 'keeper' : (r() < .2 ? 'farmer' : 'villager'));
@@ -383,13 +514,32 @@ export function buildSettlements(world, scene, colliders) {
     }
     out.all.push(s);
   }
+  // secret caves in the hillsides: a dark opening framed by rocks; inside, tunnels and chambers to explore
+  { const r = rng(world.seed ^ 0xca7e), caves = world.sites.caves = [], rockM = new THREE.MeshLambertMaterial({ color: '#7a6c5c', flatShading: true }), holeM = new THREE.MeshBasicMaterial({ color: '#070605' });
+    const H = (x, z) => world.heightAt(x, z);
+    for (let tries = 0; tries < 3000 && caves.length < 12; tries++) {
+      const x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8, h = H(x, z);
+      if (h < 6 || h > 130 || Math.hypot(x, z) > 1250 || world.settlementAt(x, z, 70) || caves.some(c => Math.hypot(c.x - x, c.z - z) < 260)) continue;
+      const gx = (H(x + 3, z) - H(x - 3, z)) / 6, gz = (H(x, z + 3) - H(x, z - 3)) / 6, sl = Math.hypot(gx, gz);
+      if (sl < .55 || sl > 1.6) continue;
+      const dx = -gx / sl, dz = -gz / sl, yaw = Math.atan2(dx, dz);                       // the opening looks downhill
+      const mx = x + dx * .6, mz = z + dz * .6, my = H(x + dx * .6, z + dz * .6) + .5;
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(3.4, 20, 0, Math.PI), holeM); hole.position.set(mx, my - .3, mz); hole.rotation.y = yaw; scene.add(hole); out.meshes.push(hole);
+      for (let k = 0; k <= 9; k++) { const a = k / 9 * Math.PI, rr = r.range(1, 1.8), px = Math.cos(a) * 4.1, py = Math.sin(a) * 4.1;
+        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), rockM); m.position.set(mx + Math.cos(yaw) * px + dx * .3, my - .3 + py, mz - Math.sin(yaw) * px + dz * .3); m.rotation.set(r() * 3, r() * 3, r() * 3); scene.add(m); out.meshes.push(m); }
+      for (let k = 0; k < 4; k++) { const a = r() * TAU, d = r.range(4, 8), px = mx + dx * 3 + Math.cos(a) * d, pz = mz + dz * 3 + Math.sin(a) * d, m = new THREE.Mesh(new THREE.DodecahedronGeometry(r.range(.5, 1.3), 0), rockM);
+        m.position.set(px, H(px, pz), pz); m.rotation.set(r() * 3, r() * 3, r() * 3); scene.add(m); out.meshes.push(m); }
+      const ox = x + dx * 6, oz = z + dz * 6;
+      caves.push({ x, z, y: h });
+      out.portals.push({ id: 'cave', place: 'cave', seed: caves.length * 101 + (world.seed % 997), name: 'A secret cave', x: mx, z: mz, y: my + 1.2, r: 3.2, ry: 3.5, out: { x: ox, y: H(ox, oz) + .6, z: oz, yaw } });
+    } }
   // wild floating islands with nobody living on them, waiting to be found
   if (propModels.island) {
     const r = rng(world.seed ^ 0x51a7), vs = variantsOf(propModels.island), sky = world.sites.sky, isles = world.sites.isles = [];
     for (let tries = 0; tries < 400 && isles.length < 14; tries++) {
       const x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8;
-      if (sky.some(s => Math.hypot(s.x - x, s.z - z) < 260) || isles.some(i => Math.hypot(i.x - x, i.z - z) < 180)) continue;
-      const R = r.range(8, 28), y = Math.max(world.heightAt(x, z) + 70 + R, 130 + r() * 110), rot = r() * TAU, k = R / 10, v = vs[Math.floor(r() * vs.length)];
+      if (sky.some(s => Math.hypot(s.x - x, s.z - z) < (s.great ? s.r + 200 : 260)) || isles.some(i => Math.hypot(i.x - x, i.z - z) < 180)) continue;
+      const R = r.range(8, 28), y = Math.max(world.heightAt(x, z) + 40 + R * 2.7, 130 + r() * 110), rot = r() * TAU, k = R / 10, v = vs[Math.floor(r() * vs.length)];
       for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
       for (let i = 0; i < 8; i++) { const rr = R * .92 * (1 - i / 8); colliders.add({ x, z, r: rr, bottom: y - R * 1.2, top: y + .1 + .06 * R * Math.max(0, 1 - (rr / R) ** 2), island: true }); }
       const nt = Math.round(R / 6);
@@ -443,12 +593,47 @@ export function buildSettlements(world, scene, colliders) {
     const sailGeo = mergePieces(pcs), mat2 = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     out.millMesh = new THREE.InstancedMesh(sailGeo, mat2, out.mills.length); out.millMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(out.millMesh);
   }
+  buildFalls(out, scene);
   return out;
 }
 
 // turn the windmill sails (t = seconds); only mills near the camera need it, but they are few
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _v = new THREE.Vector3(), _s = new THREE.Vector3();
+// how far a waterfall has curved out from its lip after dropping dy
+export const fallOut = dy => 1.5 + 2.3 * Math.sqrt(dy);
+let fallTex = null;
+function waterfallTexture() {
+  if (fallTex) return fallTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = 'rgba(205,230,246,.72)'; x.fillRect(0, 0, 64, 256);
+  for (let i = 0; i < 70; i++) { const px = Math.random() * 64, w = 1 + Math.random() * 3, y0 = Math.random() * 256, h = 30 + Math.random() * 120, a = .25 + Math.random() * .6;
+    const g = x.createLinearGradient(0, y0, 0, y0 + h); g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, `rgba(255,255,255,${a})`); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; for (const o of [-256, 0, 256]) x.fillRect(px, y0 + o, w, h); }
+  fallTex = new THREE.CanvasTexture(c); fallTex.wrapS = fallTex.wrapT = THREE.RepeatWrapping;
+  return fallTex;
+}
+// long falling ribbons of water from the great city's spouts down to the sea
+function buildFalls(out, scene) {
+  if (!out.falls.length) return;
+  const tex = waterfallTexture(), mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: 0xffffff });
+  const pos = [], uv = [], idx = [];
+  for (const f of out.falls) {
+    const N = 48, M = 5, px = -f.dz, pz = f.dx;
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, dy = (f.y + 1) * t * t, o = fallOut(dy), wd = f.w * (1 + dy / 90), y = f.y - dy;
+      for (let j = 0; j <= M; j++) { const u = j / M - .5, bow = (1 - 4 * u * u) * (.6 + dy * .02);
+        pos.push(f.x + f.dx * (o + bow) + px * u * wd, y, f.z + f.dz * (o + bow) + pz * u * wd); uv.push(j / M * (wd / 10), dy / 26); }
+    }
+    const b = pos.length / 3 - (N + 1) * (M + 1);
+    for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const a = b + i * (M + 1) + j; idx.push(a, a + M + 1, a + 1, a + 1, a + M + 1, a + M + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, mat); m.renderOrder = 2; scene.add(m); out.meshes.push(m); out.fallTex = tex;
+}
+
 export function animateMills(out, t) {
+  if (out.fallTex) out.fallTex.offset.y = 1 - (t * 1.3) % 1;
   if (!out.millMesh) return;
   out.mills.forEach((m, i) => {
     const hx = 0, hy = 8.0 * m.k, hz = 2.42 * m.k, cs = Math.cos(m.yaw), sn = Math.sin(m.yaw);

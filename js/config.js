@@ -4,7 +4,7 @@ export const WORLD = {
   size: 3072,          // world units across (dragon hatchling ~0.6, grown ~1.25)
   cells: 768,          // heightmap cells per side (cell = 4 units)
   chunkCells: 64,      // terrain chunk = 64 cells = 256 units
-  stormRadius: 1420,   // harsh weather wall at the world's edge
+  stormRadius: 1500,   // harsh weather wall at the world's edge (the land goes out to 1536)
   seaLevel: 0
 };
 
@@ -77,6 +77,8 @@ export const bellyHex = d => d.bellyCustom || BELLY[d.belly] || BELLY[0];
 export const DEFAULT_DESIGN = { wings: 'bat', legs: 'runner', tail: 'spade', cover: 'scales', horns: BLUE ? 'swept' : 'curly', color: 0, belly: 0 };
 
 // the realistic dragon is a big animal: a grown-up's shoulder is above a person's head. SIZE_K: how much bigger than the old dragon
+// growing up: how fast a well-fed dragon grows on its own (per second) and how much of each meal goes into growing
+export const GROW = { passive: .25, meal: .4 };
 export const SIZE_K = BLUE ? 2.4 : 1;
 export const STAGES = BLUE ? [
   { name: 'Hatchling', size: 1.1, speed: 0.55 },
@@ -130,7 +132,8 @@ export const POWERS = {
   fire: { name: 'Fire', color: ['#ff5a14', '#ffb03a', '#ffe27a'], range: 9, where: 'Inside a volcano crater' },
   ice: { name: 'Ice', color: ['#bff4ff', '#ffffff', '#7fd4ff'], range: 8, where: 'On top of the glacier peak' },
   lightning: { name: 'Lightning', color: ['#fff9a8', '#a8c8ff', '#ffffff'], range: 16, where: 'Inside the great thunderstorm' },
-  water: { name: 'Water', color: ['#3db5e6', '#bff4ff', '#ffffff'], range: 9, where: 'At the deep sea whirlpool' }
+  water: { name: 'Water', color: ['#3db5e6', '#bff4ff', '#ffffff'], range: 9, where: 'At the deep sea whirlpool' },
+  crystal: { name: 'Crystal', color: ['#bff4ff', '#e2c8ff', '#9dffe0', '#ffffff'], range: 11, where: 'At the sacred crystal, deep under the great sky city' }
 };
 
 // Territory spot kinds: which stat is needed, and which contests can be held there

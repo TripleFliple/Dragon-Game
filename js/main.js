@@ -2,10 +2,11 @@
 // breath powers, contests, nest and saving. Systems live in their own files.
 
 import { TAU, clamp, lerp, angLerp, smooth, Grid, loadSave, writeSave, loadV1Design } from './core.js';
-import { WORLD, QUALITY, DEFAULT_DESIGN, POWERS, TERRITORY, STAGES, PARTS, SIZE_K } from './config.js';
+import { WORLD, QUALITY, DEFAULT_DESIGN, POWERS, TERRITORY, STAGES, PARTS, SIZE_K, GROW } from './config.js';
 import { generateWorld } from './worldgen.js';
 import { Terrain } from './terrain.js';
-import { buildSettlements, animateMills } from './settlements.js';
+import { buildSettlements, animateMills, fallOut } from './settlements.js';
+import { Interiors } from './interior.js';
 import { Grass } from './grass.js';
 import { makeDragon, disposeDragon, animDragon, loadAssets, mesh, drawingModels, cloudModels, propModels, variantsOf } from './models.js';
 import { Particles, Weather, Sky } from './fx.js';
@@ -98,6 +99,7 @@ async function buildWorld(seed) {
   ui.loading(true, null, 'Building cities and castles', .82); await new Promise(r => setTimeout(r, 0));
   const st = buildSettlements(world, scene, game.colliders);
   game.beacons = st.beacons; game.shelters = st.shelters; game.settle = st;
+  game.animDragon = animDragon; game.interiors = game.interiors || new Interiors(game); game.interiors.setPortals(st.portals); game.inside = null;
   game.townMeshes = st.meshes.map(m => { m.updateMatrixWorld(true); const bs = (m.geometry.boundingSphere || (m.geometry.computeBoundingSphere(), m.geometry.boundingSphere)); return { m, c: bs.center.clone().applyMatrix4(m.matrixWorld), r: bs.radius * Math.max(m.scale.x, m.scale.y, m.scale.z) }; });
   for (const b of st.beacons) if ((save.beacons || []).includes(b.s.name)) b.lit = true;
   humans = new Humans(game, st.humans, Math.min(Q.humans, 140)); game.humans = humans;
@@ -122,6 +124,8 @@ function findMists(w) {
 function buildDecor(world) {
   game.mists = findMists(world);
   // where a lake spills over its rim into lower water: mist rising from the bottom of the fall
+  // the great sky city's waterfalls: big clouds of spray where they hit the sea
+  for (const f of (game.settle && game.settle.falls) || []) { const o = fallOut(f.y); game.mists.push({ x: f.x + f.dx * o, z: f.z + f.dz * o, y: .5, s: 3 }, { x: f.x + f.dx * (o - 4), z: f.z + f.dz * (o - 4), y: .5, s: 3 }); }
   for (const f of world.sites.falls || []) {
     const D = f.top - f.bottom;
     game.mists.push({ x: f.x + f.dx * (1 + Math.min(4, D * .25)), z: f.z + f.dz * (1 + Math.min(4, D * .25)), y: f.bottom + .5, s: Math.min(3, D / 1.2) });
@@ -267,7 +271,7 @@ game.findTarget = () => {
 };
 function feed(food, water, grow, msg, color) {
   S.food = Math.min(100, S.food + food); S.water = Math.min(100, S.water + water);
-  let g = grow; if (S.water < 20 && grow > 0) { g *= .4; game.hint('needwater', 'Drink some water too, or you grow slowly', 3); }
+  let g = grow * GROW.meal; if (S.water < 20 && grow > 0) { g *= .4; game.hint('needwater', 'Drink some water too, or you grow slowly', 3); }
   if (S.stage < 2) S.growth += g; game.sound(520 + Math.random() * 200, .14, 'sine', .08); fx.emit(game.player.mouthPos().clone(), color, 10, 3, .3 * P.size + .1, .6, 4); ui.toast(msg + (S.stage < 2 ? ` (+${Math.round(g)} grow)` : ''), 1.6);
 }
 function eatFood(f) { f.alive = false; f.t = f.golden ? 120 : 60; if (f.golden) feed(40, 10, 50, 'Golden fruit!', '#ffd23f'); else feed(25, 4, 22, 'Yum, fruit', [f.color, '#fff3a0']); }
@@ -354,7 +358,7 @@ const goalArrow = (() => {
 const questDone = q => (q.type === 'hunt' && q.have >= q.need) || (q.type === 'fetch' && q.got) || (q.type === 'beacon' && q.done) || (q.type === 'water' && q.done);
 function reward(townName, msg) {
   const b = save.bonds[townName] = Math.min(4, (save.bonds[townName] || 0) + 1);
-  S.food = Math.min(100, S.food + 30); if (S.stage < 2) S.growth += 30;
+  S.food = Math.min(100, S.food + 30); if (S.stage < 2) S.growth += 30 * GROW.meal;
   ui.toast(`${msg} ${townName}: ${BOND_NAMES[b]}!`, 3.2); game.sound(523, .15); setTimeout(() => game.sound(659, .15), 150); setTimeout(() => game.sound(784, .25), 300);
   fx.emit(P.pos.clone().add(new V3(0, P.size * 1.5, 0)), ['#ff9ecb', '#ffd23f', '#ffffff'], 30, 4, .35, 1.2, 1); saveNow();
 }
@@ -480,6 +484,7 @@ function stepGame(dt) {
       else if (!have && Math.random() < dt * 6 && P.pos.distanceTo(o.m.position) < 300) fx.emit(o.m.position, POWERS[o.k].color, 1, 1.5, .5, 1);
     }
     checkRide();
+    if (game.interiors && !game.rideHuman) game.interiors.check(P, dt);
   } else { S.deadT += dt; DR.g.scale.setScalar(Math.max(.001, P.size * (1 - S.deadT / 1.4))); if (S.deadT > 1.4) DR.g.visible = false; }
   if (!S.dead) DR.g.visible = true;
   if (game.contest) game.contest.update(dt);
@@ -527,6 +532,10 @@ function frame(now) {
     cFx.update(dt, pxScale); renderer.render(cScene, cam);
   } else if (game.phase === 'game') {
     let storm = 0;
+    if (game.inside) {   // inside a building or a tunnel: first person, only that place is drawn
+      if (!game.paused) game.inside.update(dt, ctrl, keys);
+      if (game.inside) { game.inside.render(renderer, cam); ui.update(dt); input.endFrame(); return; }
+    }
     if (!game.paused) storm = stepGame(dt);
     updateCam(dt);
     const fogC = sky.update(game.dayT % 1, cam, storm);

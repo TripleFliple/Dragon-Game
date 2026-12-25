@@ -47,25 +47,29 @@ export class Humans {
     if (h === this.rider) { const R = this.g.P; const sz = R.size; x = R.pos.x - Math.sin(R.yaw) * .1 * sz; z = R.pos.z - Math.cos(R.yaw) * .1 * sz; y = R.pos.y + 1.05 * sz - .55; yaw = R.yaw; sit = true;
       const seat = this.g.dragon && this.g.dragon.seat; if (seat) { seat.updateWorldMatrix(true, false); const p = seat.getWorldPosition(this.seatPos || (this.seatPos = new THREE.Vector3())); x = p.x; y = p.y - .72; z = p.z; } }
     const lod = Math.hypot(x - cam.x, y - cam.y, z - cam.z) < 38 ? '' : '_lo', k = L.height || 1;
+    // walking: long skirts and coats hide the legs, so those steps are short; everyone bobs a little with each step
+    const LONG = L.leg === 'leg_skirt' || /body_(dress|gown|robe|kaftan)/.test(L.body), stride = LONG ? .1 : .3;
+    if (h.walk && !sit) y += Math.abs(Math.sin(h.walk)) * .03 * k;
     e.set(0, yaw, 0); q.setFromEuler(e); m.compose(v.set(x, y, z), q, sc.set(k, k, k));
     // children: the head is bigger for the body (scaled about the neck), like real children
     let mh = m;
     if (L.kid) { const ny = meta.neck || 1.28, hk = 1.32 - (L.height - .6) * .8; mh = this.mh || (this.mh = new THREE.Matrix4()); mh.makeTranslation(0, ny, 0).multiply(this.l.makeScale(hk, hk, hk)).multiply(this.l2 || (this.l2 = new THREE.Matrix4()).makeTranslation(0, -ny, 0)); mh.premultiply(m); }
+    else { const ny = meta.neck || 1.28, hk = 1.08; mh = this.mh || (this.mh = new THREE.Matrix4()); mh.makeTranslation(0, ny, 0).multiply(this.l.makeScale(hk, hk, hk)).multiply((this.l2 || (this.l2 = new THREE.Matrix4())).makeTranslation(0, -ny, 0)).premultiply(m); }   // a slightly bigger head, like the pictures
     if (L.f) { const t = this.mf || (this.mf = new THREE.Matrix4()); t.makeTranslation(0, -.045, 0).premultiply(mh); mh = t; }   // a woman's head sits lower: a shorter neck
     this.putPart(L.head + lod, mh, C.skin, C.hair, C.eye);
     this.putPart(L.body + lod, m, C.skin, C.main, C.acc);
     if (L.hairS && !(L.hat === 'hat_scarf')) this.putPart(L.hairS + lod, mh, C.white, C.hair, C.hair);
     if (L.beard) this.putPart(L.beard + lod, mh, C.white, C.hair, C.hair);
     if (L.hat) this.putPart(L.hat + lod, mh, C.white, C.hat, C.acc);
-    const sw = Math.sin(h.walk) * .6, S = meta.shoulder, H = meta.hip;
+    const sw = Math.sin(h.walk) * stride, S = meta.shoulder, H = meta.hip, lk = LONG ? 1 : 1.16;
     for (const [side, leg] of [[1, true], [-1, true], [1, false], [-1, false]]) {
-      let rx = leg ? sw * side : -sw * side * .8, rz = 0;
+      let rx = leg ? sw * side : -Math.sin(h.walk) * .42 * side, rz = 0;
       if (leg && sit) { rx = -1.3; rz = side * .35; }
       if (!leg && h.wave && side > 0) { rx = 0; rz = 2.6 + Math.sin(this.g.T * 9) * .35; }
       if (!leg && h.state === 'talk' && side > 0) { rx = -.6 + Math.sin(this.g.T * 4) * .3; }
       if (!leg && sit) { rx = -.5; }
       const j = leg ? H : S;
-      e.set(rx, 0, rz); q.setFromEuler(e); l.compose(v.set(side * j[0], j[1], j[2]), q, sc.set(1, 1, 1));
+      e.set(rx, 0, rz); q.setFromEuler(e); l.compose(v.set(side * j[0], j[1], j[2]), q, leg ? sc.set(lk, 1, lk) : sc.set(1, 1, 1));   // sturdier legs
       l.premultiply(m);
       const nm = (leg ? L.leg : L.arm) + lod + (side > 0 ? '' : ':R');
       if (leg) this.putPart(nm, l, C.skin, C.pants, C.boot);

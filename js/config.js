@@ -37,7 +37,7 @@ export const PARTS = [
     { id: 'scales', name: 'Heat-proof scales', s: [1, 0, 1], comfy: ['desert', 'volcano', 'badlands', 'savanna'], harsh: ['tundra', 'glacier', 'taiga'], note: 'Loves heat' },
     { id: 'fur', name: 'Fluffy fur', s: [1, 0, 0], comfy: ['tundra', 'glacier', 'taiga', 'alpine'], harsh: ['desert', 'volcano', 'jungle', 'savanna'], note: 'Loves the cold' },
     { id: 'feathers', name: 'Feathers', s: [0, 2, -1], comfy: ['forest', 'meadow', 'jungle', 'alpine'], harsh: ['volcano', 'ocean', 'swamp'], note: 'Light and airy' },
-    { id: 'slick', name: 'Slick skin', s: [0, 0, 2], comfy: ['ocean', 'beach', 'swamp', 'lake'], harsh: ['desert', 'volcano', 'badlands'], note: 'Holds breath longer' }] },
+    { id: 'slick', name: 'Slick skin', s: [0, 0, 2], comfy: ['ocean', 'beach', 'swamp', 'lake'], harsh: ['desert', 'volcano', 'badlands'], note: 'Breathes under water!' }] },
   { k: 'horns', label: 'Horns', opts: [
     { id: 'curly', name: 'Curly horns', s: [0, 0, 0], note: 'Just for looks' },
     { id: 'swept', name: 'Swept horns', s: [0, 0, 0], note: 'Just for looks' },

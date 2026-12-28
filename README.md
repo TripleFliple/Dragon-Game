@@ -20,6 +20,13 @@ One realistic dragon with every part from the hatching screen (wings, legs, tail
 - Add `?olddragon` to the address to see the first simple dragon. The game from before the switch is in
   `Dragon Game\Backups\normal-game-before-new-dragons-2026-12-19`.
 
+## The cousins' list (December 2026)
+
+- `js/pets.js`, `js/friends.js`: cats and dogs that follow and ride along, shy unicorns. Models: `C:\3d-pipeline\blender-scripts\world\friends.py`.
+- `js/caves.js`: cave rooms and mouths, the burrow, sewer rats. `js/wild.js`: friendly dragons, rivals and sea dragons.
+- `js/city.js`: the underwater dragon city. `js/boats.js`: sailing boats and galleons (ride, steer, stop before the shore).
+- `js/flattrees.js`: extra trees that are pictures turning to face the camera. `SEE` in `js/models.js`: trees open up around the dragon.
+
 ## What's in v2
 
 - **New world generator** (`js/worldgen.js`): a 3 km island with mountain ranges,

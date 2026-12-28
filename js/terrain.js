@@ -215,6 +215,7 @@ export class Terrain {
       });
     }
   }
+  rebuildProps(c) { this.group.remove(c.props); c.props.children.forEach(m => m.dispose && m.dispose()); for (const f of c.foods) this.foodGrid.remove(f); c.props = this.buildProps(c); this.group.add(c.props); this.ringAt = null; }
   makeTreeGeometryOK(type) { return type !== 'cottage' && type !== 'island'; } // buildings are placed by settlements.js
   buildProps(c) {
     const list = this.w.props[c.cz * this.CN + c.cx], byType = {};

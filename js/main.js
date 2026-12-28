@@ -7,11 +7,17 @@ import { generateWorld } from './worldgen.js';
 import { Terrain } from './terrain.js';
 import { buildSettlements, animateMills, fallOut } from './settlements.js';
 import { Interiors } from './interior.js';
+import { burrowMound } from './caves.js';
 import { Grass } from './grass.js';
-import { makeDragon, disposeDragon, animDragon, loadAssets, mesh, drawingModels, cloudModels, propModels, variantsOf } from './models.js';
+import { makeDragon, disposeDragon, animDragon, loadAssets, mesh, drawingModels, cloudModels, propModels, variantsOf, SEE } from './models.js';
 import { Particles, Weather, Sky } from './fx.js';
 import { Humans, makeQuest, BOND_NAMES } from './humans.js';
 import { Critters, Pickups, SPECIES } from './critters.js';
+import { Pets, Unicorns } from './pets.js';
+import { WildDragons } from './wild.js';
+import { FlatTrees } from './flattrees.js';
+import { carveCity, SeaCity } from './city.js';
+import { Boats } from './boats.js';
 import { Rivals, Contest, CONTEST_INFO, canChallenge } from './rivals.js';
 import { Player, P, S, partOf } from './player.js';
 import { ctrl, keys, initInput } from './input.js';
@@ -29,7 +35,7 @@ if (SIZE_K > 1 && !save.look) {
   save.look = 1;
 }
 for (const p of PARTS) if (p.opts && !p.opts.some(o => o.id === save.design[p.k])) save.design[p.k] = p.opts[0].id;
-const freshWorldSave = seed => Object.assign(save, { seed, nest: null, bonds: {}, stored: [], found: [], powers: ['puff'], power: 'puff', territories: [], quest: null, bag: null, beacons: [], state: null, designAtHatch: null });
+const freshWorldSave = seed => Object.assign(save, { seed, nest: null, bonds: {}, stored: [], found: [], powers: ['puff'], power: 'puff', territories: [], quest: null, bag: null, beacons: [], burrow: null, chest: [], pets: [], unicorns: [], dragonFriends: [], visited: [], state: null, designAtHatch: null });
 
 const game = {
   phase: 'custom', paused: false, T: 0, dayT: .32, seen: {}, camYaw: 0, camPitch: .3, lastLook: -9, save, ctrl, keys, P, S,
@@ -76,10 +82,11 @@ game.startCustomizer = () => { game.phase = 'custom'; ui.closeAll(); newDragon(c
 game.applyStage = () => { if (!DR) return; P.size = STAGES[S.stage].size; DR.headInner.scale.setScalar([1.3, 1.12, 1][S.stage]); DR.wings.forEach(w => w.scale.setScalar([.55, .8, 1][S.stage])); DR.g.scale.setScalar(P.size); };
 
 // ---------- world setup ----------
-let scene = null, sky, fx, weather, terrain, humans, critters, pickups, rivals, foodGrid, clouds, stormMat, nestGroup, drawGroup, shrineObjs = [], whirl, stormCloud;
+let scene = null, sky, fx, weather, terrain, humans, critters, pickups, rivals, pets, unicorns, wild, city, flats, boats, foodGrid, clouds, stormMat, nestGroup, drawGroup, shrineObjs = [], whirl, stormCloud;
 async function buildWorld(seed) {
   ui.loading(true, 'Making a brand new world…', 'Raising mountains', 0);
   const world = await generateWorld(seed, (msg, f) => ui.loading(true, null, msg, f * .8));
+  carveCity(world);
   if (propModels.rock) { // rocks are solid in the shape of the model each one shows, and can be stood on
     const vs = variantsOf(propModels.rock);
     for (const list of world.props) for (const p of list) if (p.type === 'rock') {
@@ -106,6 +113,8 @@ async function buildWorld(seed) {
   critters = new Critters(game, Q.critters); game.critters = critters;
   pickups = new Pickups(game, foodGrid); game.pickups = pickups;
   rivals = new Rivals(game); game.rivals = rivals;
+  pets = new Pets(game); game.pets = pets; unicorns = new Unicorns(game); game.unicorns = unicorns;
+  city = new SeaCity(game); game.city = city; wild = new WildDragons(game); game.wild = wild; boats = new Boats(game); game.boats = boats; flats = new FlatTrees(game, scene); game.flats = flats; game.tip = null;
   buildDecor(world);
   ui.buildMapImage();
 }
@@ -197,7 +206,7 @@ async function startWorld(seed, restore) {
   game.phase = 'loading'; ui.closeAll(); $('custom').style.display = 'none';
   if (!game.world || game.world.seed !== seed) await buildWorld(seed);
   if (!save.nest) save.nest = Object.assign({ kind: 'start' }, game.world.sites.nest);
-  placeNest();
+  placeNest(); clearForBurrow(); placeBurrow();
   newDragon(scene);
   const st = save.state, changed = JSON.stringify(save.design) !== JSON.stringify(save.designAtHatch);
   if (restore && st && !changed) {
@@ -254,26 +263,78 @@ game.buildNestHere = () => {
   ui.toast('Your new nest is ready! Your treasures moved here too.', 3); saveNow();
 };
 
+// ---------- sleeping, and the burrow ----------
+game.sleep = where => {
+  const el = $('sleep'); if (game.sleeping) return; game.sleeping = true; game.paused = true; el.classList.add('on'); [392, 330, 262].forEach((f, i) => setTimeout(() => game.sound(f, .5, 'sine', .05), i * 380));
+  setTimeout(() => {
+    S.health = 100; S.food = Math.max(S.food, 50); S.oxy = game.player.A.oxy; const t = game.dayT % 1; game.dayT = Math.floor(game.dayT) + (t < .28 ? .3 : 1.3);   // the next morning
+    if (!game.inside) { P.vel.set(0, 0, 0); } saveNow();
+  }, 1700);
+  setTimeout(() => { el.classList.remove('on'); game.sleeping = false; game.paused = false; ui.toast(`Good morning! You slept well in ${where} and feel as good as new.`, 3); game.sound(523, .15); setTimeout(() => game.sound(784, .25), 160); }, 2600);
+};
+const treasures = n => `${n} treasure${n === 1 ? '' : 's'}`;
+game.openChest = done => {
+  const mine = P.carry.filter(i => !i.quest), chest = save.chest || (save.chest = []), count = {}; for (const i of chest) count[i.name] = (count[i.name] || 0) + 1;
+  const list = Object.entries(count).map(([n, k]) => k > 1 ? `${n} x${k}` : n).join(', '), o = [];
+  if (mine.length) o.push({ label: `Put in ${treasures(mine.length)}`, fn: () => { chest.push(...mine); P.carry = P.carry.filter(i => i.quest); ui.close('ovTalk'); ui.toast('Safe in your chest! Nothing can take them from here.', 2.5); game.sound(880, .15, 'triangle', .06); saveNow(); done && done(); } });
+  if ((save.stored || []).length) o.push({ label: `Bring ${treasures(save.stored.length)} from my nest`, fn: () => { chest.push(...save.stored); save.stored = []; ui.close('ovTalk'); ui.toast('Your nest treasures are in the chest now.', 2.5); saveNow(); done && done(); } });
+  if (chest.length && mine.length < 3) o.push({ label: 'Take one out', fn: () => { const i = chest.pop(); P.carry.push(i); ui.close('ovTalk'); ui.toast(`You take the ${i.name.toLowerCase()}.`, 2); saveNow(); done && done(); } });
+  o.push({ label: 'Close the chest', fn: () => ui.close('ovTalk') });
+  ui.talk('Your treasure chest', treasures(chest.length), chest.length ? list : 'It is empty. Bring the treasures you find here, and they stay safe for ever.', o);
+};
+let mound = null, moundStones = [];
+function placeBurrow() {
+  if (mound) { scene.remove(mound); mound.traverse(o => { if (o.geometry) o.geometry.dispose(); }); mound = null; } for (const c of moundStones) game.colliders.remove(c); moundStones = [];
+  const b = save.burrow, ps = game.interiors.portals; const i = ps.findIndex(p => p.id === 'burrow'); if (i >= 0) ps.splice(i, 1); if (!b) return;
+  mound = burrowMound(game.world, b); scene.add(mound);
+  const sn = Math.sin(b.yaw), cs = Math.cos(b.yaw), y = game.world.heightAt(b.x, b.z);
+  for (const [rr, h] of [[7.6, 2.6], [6, 4.7], [4, 6.2], [2, 7]]) { const c = { x: b.x - sn * 6.2, z: b.z - cs * 6.2, r: rr, bottom: y - 4, top: y + h, burrow: true }; game.colliders.add(c); moundStones.push(c); }      // you can stand on the mound
+  const px = b.x + sn * 2, pz = b.z + cs * 2, ox = b.x + sn * 9, oz = b.z + cs * 9;
+  ps.push({ id: 'burrow', place: 'burrow', name: 'Your burrow', x: px, z: pz, y: y + 1, r: 2.9, ry: 4, out: { x: ox, y: game.world.heightAt(ox, oz) + .4, z: oz, yaw: b.yaw } });
+}
+game.digBurrow = () => {
+  const w = game.world, h = w.heightAt(P.pos.x, P.pos.z);
+  if (P.mode !== 'ground' || Math.abs(P.pos.y - h) > .8) return ui.toast('Stand on solid ground to dig', 2.2);
+  const bx = P.pos.x + Math.sin(P.yaw) * (6 + P.size * 1.4), bz = P.pos.z + Math.cos(P.yaw) * (6 + P.size * 1.4), yaw = P.yaw + Math.PI;
+  for (const [x, z] of [[bx, bz], [bx - Math.sin(yaw) * 11, bz - Math.cos(yaw) * 11]]) { if (w.heightAt(x, z) < w.waterAt(x, z) + .8) return ui.toast('Too wet to dig here. Find drier ground.', 2.4); if (w.settlementAt(x, z, 10)) return ui.toast('The humans live here. Dig your burrow outside the town.', 2.6); }
+  if (Math.hypot(bx - save.nest.x, bz - save.nest.z) < 14) return ui.toast('Dig a little further away from your nest', 2.4);
+  if (game.interiors.portals.some(p => p.id !== 'burrow' && Math.hypot(p.x - bx, p.z - bz) < 18)) return ui.toast('There is already a way in right here', 2.4);
+  const moved = !!save.burrow; save.burrow = { x: bx, z: bz, yaw }; w.treeGrid.query(bx - Math.sin(yaw) * 5, bz - Math.cos(yaw) * 5, 12, t => { if (Math.hypot(t.x - bx + Math.sin(yaw) * 5, t.z - bz + Math.cos(yaw) * 5) < 11) (game.cleared = game.cleared || []).push(t); }); clearTrees(); flats.clear(bx - Math.sin(yaw) * 4, bz - Math.cos(yaw) * 4, 16);
+  for (let k = 0; k < 5; k++) setTimeout(() => { fx.emit(new V3(bx + (Math.random() - .5) * 4, w.heightAt(bx, bz) + .6, bz + (Math.random() - .5) * 4), ['#8a6440', '#a57c50', '#6b4a2e'], 26, 7, .5, 1, 12); game.sound(110 + Math.random() * 50, .16, 'triangle', .07); }, k * 190);
+  setTimeout(() => { placeBurrow(); ui.toast(moved ? 'New burrow dug! Your chest and treasures moved along.' : 'You dug a burrow! Walk in to see your room and your treasure chest.', 3.6); game.sound(523, .15); setTimeout(() => game.sound(784, .2), 150); saveNow(); }, 1000);
+};
+// trees and rocks standing where the burrow is are gone for good
+function clearTrees() { for (const t of game.cleared || []) { if (t.gone) continue; t.gone = true; game.world.treeGrid.remove(t); for (const l of game.world.props) { const i = l.indexOf(t); if (i >= 0) { l.splice(i, 1); break; } } for (const c of terrain.chunks) if (c.props && Math.abs(c.x - t.x) < terrain.CS / 2 + 1 && Math.abs(c.z - t.z) < terrain.CS / 2 + 1) terrain.rebuildProps(c); } game.cleared = []; }
+function clearForBurrow() { const b = save.burrow; if (!b) return; const x = b.x - Math.sin(b.yaw) * 5, z = b.z - Math.cos(b.yaw) * 5; game.cleared = []; game.world.treeGrid.query(x, z, 12, t => { if (Math.hypot(t.x - x, t.z - z) < 11) game.cleared.push(t); }); clearTrees(); }
+
 // ---------- grabbing ----------
 const tmp = new V3();
 game.findTarget = () => {
+  if (game.inside) return game.inside.target();
   const w = game.world, m = game.player.mouthPos(), reach = 1.7 + P.size * 1.8;
   if (game.contest && game.contest.kind === 'roar') return null;
-  const rv = game.rivalNear; if (rv && !game.contest && Math.hypot(rv.x - P.pos.x, rv.z - P.pos.z) < 16) return { label: 'Challenge', act: () => openChallenge(rv) };
+  const bt = !game.contest && boats.target(); if (bt) return bt;
+  const rv = game.rivalNear; if (rv && !game.contest && Math.hypot(rv.x - P.pos.x, rv.z - P.pos.z) < 16) return { label: 'Challenge', act: () => rv.wild ? wild.challenge(rv, startContest) : openChallenge(rv) };
   const f = pickups.nearestFood(m, reach); if (f) return { label: 'Eat', act: () => eatFood(f) };
   const c = critters.nearest(m, reach); if (c) return { label: 'Eat', act: () => eatCritter(c) };
   const sp = pickups.nearestSparkle(m, reach + .6); if (sp) return { label: 'Pick up', act: () => pickUp(sp) };
+  const nn = save.nest; if (!game.contest && P.mode !== 'air' && Math.hypot(P.pos.x - nn.x, P.pos.z - nn.z) < 3 + P.size && Math.abs(P.pos.y - nn.y) < 4) return { label: 'Sleep', act: () => game.sleep('your nest') };
+  const wd = !game.contest && wild.nearest(P.pos, 4 + P.size * 2.6); if (wd) return { label: 'Talk', act: () => wild.talk(wd) };
+  const un = !game.contest && unicorns.nearest(P.pos, 4 + P.size * 1.6); if (un) return { label: 'Say hello', act: () => unicorns.greet(un) };
+  const pt = !game.contest && pets.nearest(P.pos, 2.2 + P.size * 1.9, false); if (pt) return { label: 'Pet', act: () => pets.befriend(pt) };
   const h = humans.nearest(P.pos, 2.6 + P.size * 2); if (h && !game.contest) return { label: 'Talk', act: () => talkTo(h) };
   for (const sh of game.shelters) if (Math.hypot(sh.x - P.pos.x, sh.z - P.pos.z) < sh.r) return { label: 'Rest', act: () => rest(sh) };
   const wl = w.waterAt(P.pos.x, P.pos.z);
   if (P.mode !== 'climb') { let best = null; w.treeGrid.query(P.pos.x, P.pos.z, 6, t => { if (!t.climb) return; const d = Math.hypot(P.pos.x - t.x, P.pos.z - t.z); if (d < t.tr + P.size * .5 + .9 && P.pos.y < t.top - .5) best = t; }); if (best) return { label: 'Climb', act: () => game.player.startClimb(best) }; }
+  const mp = P.mode === 'ground' && pets.nearest(P.pos, 2.4 + P.size * 1.9, true); if (mp) return { label: 'Pet', act: () => pets.menu(mp) };
   return null;
 };
 function feed(food, water, grow, msg, color) {
-  S.food = Math.min(100, S.food + food); S.water = Math.min(100, S.water + water);
+  S.food = Math.min(100, S.food + food); S.full = Math.min(180, (S.full || 0) + food * 2); S.water = Math.min(100, S.water + water);
   let g = grow * GROW.meal; if (S.water < 20 && grow > 0) { g *= .4; game.hint('needwater', 'Drink some water too, or you grow slowly', 3); }
   if (S.stage < 2) S.growth += g; game.sound(520 + Math.random() * 200, .14, 'sine', .08); fx.emit(game.player.mouthPos().clone(), color, 10, 3, .3 * P.size + .1, .6, 4); ui.toast(msg + (S.stage < 2 ? ` (+${Math.round(g)} grow)` : ''), 1.6);
 }
+game.feed = feed;
 function eatFood(f) { f.alive = false; f.t = f.golden ? 120 : 60; if (f.golden) feed(40, 10, 50, 'Golden fruit!', '#ffd23f'); else feed(25, 4, 22, 'Yum, fruit', [f.color, '#fff3a0']); }
 function eatCritter(c) { critters.catch(c.o); const S = SPECIES[c.type] || SPECIES.rabbit; feed(S.food[0], S.food[1], S.food[2], `Caught a ${S.name}!`, S.fx); questCatch(c.type); if (game.contest) game.contest.caught(); }
 function atWater() {
@@ -300,7 +361,7 @@ function rest(sh) {
 }
 
 // ---------- jobs, talking, rides ----------
-const LINES = ['Lovely day for flying, isn\'t it?', 'My grandma says dragons bring good luck!', 'Have you seen the castles in the clouds?', 'The fish in the river are extra tasty this year.', 'Watch out for the storm at the edge of the world.', 'I wish I had wings like yours!', 'The market has the best apples.'];
+const LINES = ['Lovely day for flying, isn\'t it?', 'My grandma says dragons bring good luck!', 'Have you seen the castles in the clouds?', 'The fish in the river are extra tasty this year.', 'Watch out for the storm at the edge of the world.', 'I wish I had wings like yours!', 'The market has the best apples.', 'They say unicorns live in the deepest part of the forest. Keep still and they may come to you.', 'My dog would love a ride on a dragon!'];
 game.questHome = () => game.world.allSettlements().find(s => s.name === save.quest.from) || { x: 0, z: 0 };
 game.questLine = () => {
   const q = save.quest; if (!q) return save.bag ? 'Your lost things: pink ring on the map' : '';
@@ -313,7 +374,8 @@ game.questLine = () => {
 };
 function questCatch(kind) { const q = save.quest; if (q && q.type === 'hunt' && (q.kind === kind || (q.kind === 'land' && kind === 'rabbit')) && q.have < q.need) { q.have++; if (q.have >= q.need) ui.toast(`That's enough! Go back to ${q.from}.`, 2.5); } }
 // Where the current job or challenge wants the dragon to go (not while hunting: prey moves about)
-game.goal = () => {
+game.goal = () => jobGoal() || game.tip || null;      // a secret a dragon told you about shows when no job is waiting
+const jobGoal = () => {
   const c = game.contest;
   if (c && c.kind === 'race' && c.route && !c.done && c.myIdx < c.route.length) { const p = c.route[c.myIdx]; return { x: p.x, y: p.y, z: p.z }; }
   const q = save.quest, w = game.world, at = (x, z, y) => ({ x, z, y: y !== undefined ? y : Math.max(w.heightAt(x, z), w.waterAt(x, z)) + 4 });
@@ -363,6 +425,7 @@ function reward(townName, msg) {
   fx.emit(P.pos.clone().add(new V3(0, P.size * 1.5, 0)), ['#ff9ecb', '#ffd23f', '#ffffff'], 30, 4, .35, 1.2, 1); saveNow();
 }
 function talkTo(h) {
+  if (h.boat) return boats.talk(h);
   h.state = 'talk'; const s = h.s, bond = save.bonds[s.name] || 0, q = save.quest;
   const bye = () => { h.state = 'idle'; h.t = 1; ui.close('ovTalk'); };
   const title = `${h.name} of ${s.name}`, bondTxt = 'Your bond with ' + s.name + ': ' + BOND_NAMES[bond];
@@ -413,7 +476,7 @@ function startContest(rv, kind) {
   ui.toast(CONTEST_INFO[kind].how, 4); game.sound(440, .2, 'square', .04);
 }
 game.contestOver = c => {
-  const rv = c.rival; game.contest = null;
+  const rv = c.rival; game.contest = null; if (rv.wild) return wild.over(c);
   if (c.win) {
     save.territories = [...new Set([...(save.territories || []), rv.t.id])];
     fx.emit(P.pos.clone().add(new V3(0, 2, 0)), ['#ffd23f', '#ffffff', '#ff9ecb'], 50, 6, .4, 1.4, 2);
@@ -425,10 +488,11 @@ game.contestOver = c => {
 };
 
 // ---------- camera ----------
-const camTarget = new V3(), camWant = new V3(), FOG_SEA = new THREE.Color('#2f8fb8');
+const camTarget = new V3(), camWant = new V3(), FOG_SEA = new THREE.Color('#2f8fb8'), FOG_CITY = new THREE.Color('#2a86b4');
 function updateCam(dt) {
   game.camYaw -= ctrl.look.dx * .011; game.camPitch = clamp(game.camPitch + ctrl.look.dy * .005, -.35, 1.2); if (ctrl.look.dx || ctrl.look.dy) game.lastLook = game.T;
   camTarget.set(P.pos.x, P.pos.y + 1.1 * P.size, P.pos.z);
+  const ship = game.boats && game.boats.driving; if (ship) { camTarget.set(ship.x, ship.y + 14, ship.z); if (game.T - game.lastLook > 1.2) game.camYaw = angLerp(game.camYaw, ship.yaw, 1 - Math.exp(-dt * 1.5)); }
   const hs = Math.hypot(P.vel.x, P.vel.z);
   if (game.T - game.lastLook > .6 && hs > 1 && P.mode !== 'climb') game.camYaw = angLerp(game.camYaw, P.yaw, 1 - Math.exp(-dt * (P.mode === 'air' ? 3.2 : 2.2)));
   if (DR.rig) { // speed you can feel: the view widens and the dragon pulls ahead a little
@@ -436,12 +500,13 @@ function updateCam(dt) {
     const fov = 60 + 20 * game.rush; if (Math.abs(cam.fov - fov) > .05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (P.sprint && hs > 14 && (game.dustT = (game.dustT || 0) - dt) < 0) { game.dustT = .035; const b = P.size * (Math.random() * 1.1 - .4), s = P.size * (Math.random() - .5) * .5; fx.emit(new V3(P.pos.x - Math.sin(P.yaw) * b + Math.cos(P.yaw) * s, P.pos.y + .1, P.pos.z - Math.cos(P.yaw) * b - Math.sin(P.yaw) * s), ['#d9cba9', '#efe6cf', '#ffffff'], 2, 1.6 + P.size * .5, .075 * P.size, .45, 3); }
   }
-  const dist = 3 + P.size * 3.2 + (P.mode === 'air' ? 3 : 0) + (game.contest && game.contest.kind === 'highest' ? 4 : 0);
+  const dist = 3 + P.size * 3.2 + (P.mode === 'air' ? 3 : 0) + (game.contest && game.contest.kind === 'highest' ? 4 : 0) + (ship ? 50 : 0);
   const cp = Math.cos(game.camPitch);
   camWant.set(camTarget.x - Math.sin(game.camYaw) * cp * dist, camTarget.y + Math.sin(game.camPitch) * dist, camTarget.z - Math.cos(game.camYaw) * cp * dist);
   const gh = game.world.heightAt(camWant.x, camWant.z) + .6; if (camWant.y < gh) camWant.y = gh;
+  let up = camWant.y; for (const t of [.2, .4, .6, .8]) { const h = game.world.heightAt(lerp(camWant.x, camTarget.x, t), lerp(camWant.z, camTarget.z, t)) + .5; up = Math.max(up, (h - camTarget.y * t) / (1 - t)); } camWant.y = Math.min(up, camWant.y + dist);      // look over a hill that would hide the dragon
   if (!game.camInit) { cam.position.copy(camWant); game.camInit = true; } else cam.position.lerp(camWant, 1 - Math.exp(-dt * 11));
-  cam.lookAt(camTarget);
+  cam.lookAt(camTarget); SEE.value = Math.max(0, cam.position.distanceTo(camTarget) - P.size * .8);
 }
 
 // ---------- per-frame world logic ----------
@@ -449,6 +514,7 @@ let saveT = 0, bTimer = 0, flash = 0, perfT = 0, perfN = 0, perfSum = 0;
 function stepGame(dt) {
   const w = game.world;
   game.dayT += dt / 720; // 12 minute days
+  boats.update(dt);
   if (!S.dead) {
     game.player.update(dt);
     bTimer -= dt; if (bTimer <= 0) { bTimer = .3; const nb = w.biomeAt(P.pos.x, P.pos.z); if (nb !== game.curBiome) { game.curBiome = nb; const c = game.player.comfort(P.mode === 'swim' ? 'ocean' : nb); if (c === 'harsh') ui.toast(`Not comfy for your ${partOf(save.design, 'cover').name.toLowerCase()}. You'll get hungry faster here.`, 3.2); } }
@@ -484,13 +550,14 @@ function stepGame(dt) {
       else if (!have && Math.random() < dt * 6 && P.pos.distanceTo(o.m.position) < 300) fx.emit(o.m.position, POWERS[o.k].color, 1, 1.5, .5, 1);
     }
     checkRide();
+    if (game.tip && Math.hypot(game.tip.x - P.pos.x, game.tip.z - P.pos.z) < 26) { save.visited = [...new Set([...(save.visited || []), game.tip.id])]; game.tip = null; ui.toast('You found the secret place!', 2.5); game.sound(784, .25); }
     if (game.interiors && !game.rideHuman) game.interiors.check(P, dt);
   } else { S.deadT += dt; DR.g.scale.setScalar(Math.max(.001, P.size * (1 - S.deadT / 1.4))); if (S.deadT > 1.4) DR.g.visible = false; }
   if (!S.dead) DR.g.visible = true;
   if (game.contest) game.contest.update(dt);
   terrain.update(cam.position);
   if (game.grass) game.grass.update(P.pos, game.paused ? 0 : dt);
-  humans.update(dt); critters.update(dt); if (game.settle) animateMills(game.settle, game.T); pickups.update(dt); rivals.update(dt);
+  humans.update(dt); critters.update(dt); if (game.settle) animateMills(game.settle, game.T); pickups.update(dt); rivals.update(dt); wild.update(dt); pets.update(dt); unicorns.update(dt);
   // lit beacons
   for (const b of game.beacons) if (b.lit && Math.random() < dt * 20 && Math.hypot(b.x - P.pos.x, b.z - P.pos.z) < 400) fx.emit(new V3(b.x, b.y, b.z), ['#ff5a14', '#ffb03a', '#ffe27a'], 1, 1, 1.2, 1, -3);
   // mist over waterfalls and rapids
@@ -540,10 +607,11 @@ function frame(now) {
     updateCam(dt);
     const fogC = sky.update(game.dayT % 1, cam, storm);
     const uw = cam.position.y < game.world.waterAt(cam.position.x, cam.position.z) - .1;
-    scene.fog.color.copy(uw ? FOG_SEA : fogC); if (flash > 0) scene.fog.color.lerp(new THREE.Color('#ffffff'), flash * .5);
+    const cn = uw ? city.near(cam.position) : 0; scene.fog.color.copy(uw ? FOG_SEA : fogC); if (cn) scene.fog.color.lerp(FOG_CITY, cn); if (flash > 0) scene.fog.color.lerp(new THREE.Color('#ffffff'), flash * .5);
     const up = Math.max(0, cam.position.y - 150), far = Q.view + 500 + up * 3;  // the higher you fly, the more of the world you see
     if (Math.abs(cam.far - far) > 20) { cam.far = far; cam.updateProjectionMatrix(); }
-    scene.fog.near = uw ? 2 : Q.fog * .12 + up * .9; scene.fog.far = uw ? 45 : Q.fog * 1.1 * (1 - storm * .5) + up * 2.4; scene.background.copy(scene.fog.color); sky.dome.visible = !uw;
+    scene.fog.near = uw ? 2 : Q.fog * .12 + up * .9; scene.fog.far = uw ? 62 + 118 * cn : Q.fog * 1.1 * (1 - storm * .5) + up * 2.4; scene.background.copy(scene.fog.color); sky.dome.visible = !uw;
+    city.update(dt, cam.position); flats.update(cam.position, sky);
     terrain.waterMat.update(game.paused ? 0 : dt, scene.fog, uw ? null : sky);
     if (!game.paused) { fx.update(dt, pxScale); weather.update(dt, cam, game.T, pxScale); }
     ui.update(dt);

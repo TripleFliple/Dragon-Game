@@ -5,6 +5,7 @@
 
 import { TAU, clamp, angLerp } from './core.js';
 import { mergePieces, animalParts, makePeopleMaterial } from './models.js';
+import { PartPool, drawDragonfly, LOOKS } from './friends.js';
 const THREE = window.THREE;
 
 // food: [food, water(unused), grow], colours: coat (main) and markings (accent)
@@ -14,6 +15,7 @@ export const SPECIES = {
   pheasant: { name: 'pheasant', plural: 'pheasants', pool: 'land', food: [44, 0, 36], main: ['#b0602e', '#9a5a30', '#c07a3a'], acc: ['#1f5a40', '#2a4a6a'], fx: ['#ffb03a', '#3ad08a'] },
   frog:     { name: 'frog', plural: 'frogs', pool: 'land', food: [18, 0, 18], main: ['#5f9a3c', '#7aa83a', '#4a8a5a', '#8a9a3a'], acc: ['#e0d890', '#d8e0a0'], fx: ['#8aff6a', '#ffffff'] },
   crab:     { name: 'crab', plural: 'crabs', pool: 'land', food: [24, 0, 22], main: ['#d0562a', '#e0743a', '#b0442a', '#c86a4a'], acc: ['#f4d6a8', '#f0c8a0'], fx: ['#ff7a4a', '#ffd0a0'] },
+  dragonfly: { name: 'dragonfly', plural: 'dragonflies', pool: 'land', food: [14, 0, 14], main: LOOKS.dragonfly.map(l => l[0]), acc: LOOKS.dragonfly.map(l => l[1]), fx: ['#9fe6ff', '#fff0a0', '#ffffff'] },
   duck:     { name: 'duck', plural: 'ducks', pool: 'water', food: [36, 0, 30], main: ['#8a7660', '#7a6a58', '#9a8a70'], acc: ['#2f7a44', '#5a4a3a', '#7a5a3a'], fx: ['#ffffff', '#7ad37a'] },
   fish:     { name: 'fish', plural: 'fish', pool: 'water', food: [32, 6, 28], main: ['#ff8c3a', '#ffd23f', '#ff6fb5', '#7ad3ff', '#b28dff', '#9ab0b8', '#c8a868'], acc: ['#f8f2e4', '#fff8e8'], fx: ['#ff8c3a', '#7ad3ff'] }
 };
@@ -31,7 +33,8 @@ export function speciesAt(w, x, z) {
   if (nearSea) out.push('crab', 'crab');
   if (nearFresh && FROGGY.has(b)) out.push('frog', 'frog');
   if (WOODS.has(b)) out.push('squirrel', 'squirrel');
-  if (OPEN.has(b)) out.push('pheasant');
+  if (OPEN.has(b)) out.push('pheasant', 'dragonfly', 'dragonfly');
+  else if (nearFresh) out.push('dragonfly');
   return out;
 }
 
@@ -50,8 +53,9 @@ export class Critters {
       g.setAttribute('iSkin', att()); g.setAttribute('iMain', att()); g.setAttribute('iAcc', att());
       const m = new THREE.InstancedMesh(g, mat, n); m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = 0; game.scene.add(m); return { m, g, n: 0 };
     };
-    for (const k in SPECIES) this.meshes[k] = mk(fancy ? animalParts.geo[k] : withTint(SPECIES[k].pool === 'water' ? fsh : bun));
+    for (const k in SPECIES) if (k !== 'dragonfly') this.meshes[k] = mk(fancy ? animalParts.geo[k] : withTint(SPECIES[k].pool === 'water' ? fsh : bun));
     if (fancy) this.tailMesh = mk(animalParts.geo.fish_tail);
+    this.flies = new PartPool(game.scene, n);
     for (let i = 0; i < n; i++) { this.land.push({ alive: false, t: Math.random() * 2, y: -999 }); this.fish.push({ alive: false, t: Math.random() * 2, y: -999 }); }
     this.m = new THREE.Matrix4(); this.l = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(); this.v = new THREE.Vector3(); this.s = new THREE.Vector3(1, 1, 1); this.c1 = new THREE.Color(); this.c2 = new THREE.Color(); this.white = new THREE.Color(1, 1, 1);
     this.spawnR = [35, 120];
@@ -70,7 +74,7 @@ export class Critters {
       if (w.settlementAt(x, z, 4)) continue;
       const can = speciesAt(w, x, z).filter(s => SPECIES[s].pool === 'land'); if (!can.length) continue;
       const sp = want && can.includes(want) && Math.random() < .6 ? want : can[Math.floor(Math.random() * can.length)];
-      this.setup(b, sp, x, w.heightAt(x, z), z); return true;
+      this.setup(b, sp, x, w.heightAt(x, z), z); if (sp === 'dragonfly') { b.hx = x; b.hz = z; b.alt = .9 + Math.random() * 1.3; b.lift = b.alt; b.tx = x; b.tz = z; const l = LOOKS.dragonfly[Math.floor(Math.random() * LOOKS.dragonfly.length)]; b.c = l[0]; b.ca = l[1]; } return true;
     }
     return false;
   }
@@ -92,6 +96,7 @@ export class Critters {
   }
   // one land animal: moves its own way, flees the dragon, and is drawn
   stepLand(b, dt, d, dx, dz) {
+    if (b.sp === 'dragonfly') return this.stepFly(b, dt, d, dx, dz);
     const g = this.g, P = g.P, w = g.world, sp = b.sp, near = d < (sp === 'frog' || sp === 'crab' ? 5 : 7) && b.tired <= 0 && P.mode !== 'climb';
     let speed = 0, lift = 0, pitch = 0, roll = 0, side = false;
     if (b.dizzy > 0) { b.dizzy -= dt; b.dir += dt * 7; }
@@ -128,9 +133,28 @@ export class Critters {
     this.e.set(pitch, b.dir, roll + (b.dizzy > 0 ? Math.sin(g.T * 12) * .3 : 0)); this.q.setFromEuler(this.e); const k = b.k;
     this.m.compose(this.v.set(b.x, b.y, b.z), this.q, this.s.set(k, k, k)); this.put(sp, this.m, b);
   }
+  // dragonflies hang still in the air, then zip off to a new spot; chased, they zip away and get tired
+  stepFly(b, dt, d, dx, dz) {
+    const g = this.g, w = g.world; let pitch = .05, roll = 0;
+    if (b.dizzy > 0) { b.dizzy -= dt; b.dir += dt * 9; roll = Math.sin(g.T * 14) * .5; b.lift = Math.max(.25, b.lift - dt * 1.5); }
+    else {
+      b.act -= dt; b.tired -= dt; const near = d < 6 && b.tired <= 0;
+      if (near && b.act < .5 || b.act <= 0) {
+        if (near) { b.flee++; if (b.flee > 3) { b.tired = 3; b.flee = 0; } }
+        const a = near ? Math.atan2(dx, dz) + (Math.random() - .5) * 1.6 : Math.random() * TAU, e = near ? 7 : 2 + Math.random() * 6;
+        b.tx = b.x + Math.sin(a) * e; b.tz = b.z + Math.cos(a) * e; if (!near && Math.hypot(b.tx - b.hx, b.tz - b.hz) > 16) { b.tx = b.hx; b.tz = b.hz; } b.alt = .8 + Math.random() * 1.5; b.act = near ? 1 : 1.2 + Math.random() * 2.6;
+      }
+      const ex = b.tx - b.x, ez = b.tz - b.z, ed = Math.hypot(ex, ez), v = Math.min(ed * 5, 11);
+      if (ed > .15) { b.dir = angLerp(b.dir, Math.atan2(ex, ez), 1 - Math.exp(-dt * 12)); b.x += ex / ed * v * dt; b.z += ez / ed * v * dt; pitch = v * .025; } else b.dir += Math.sin(g.T * .8 + b.ph) * dt * .8;
+      b.lift += (b.alt - b.lift) * (1 - Math.exp(-dt * 3));
+    }
+    b.gy = Math.max(w.heightAt(b.x, b.z), w.waterAt(b.x, b.z)); b.y = b.gy + b.lift + Math.sin(g.T * 3 + b.ph) * .07;
+    drawDragonfly(this.flies, { x: b.x, y: b.y, z: b.z, yaw: b.dir, pitch, roll, k: b.k * 1.05, main: b.c, acc: b.ca, T: g.T, seed: b.ph });
+  }
   update(dt) {
     const g = this.g, P = g.P, w = g.world;
     for (const k in this.meshes) this.meshes[k].n = 0;
+    this.flies.begin();
     for (const b of this.land) {
       const dx = (b.x || 0) - P.pos.x, dz = (b.z || 0) - P.pos.z, d = Math.hypot(dx, dz);
       if (!b.alive || d > 160) { b.t -= dt; if (b.t <= 0) { b.t = 1 + Math.random() * 2; if (!this.spawnLand(b)) b.alive = false; } if (!b.alive) continue; }
@@ -160,6 +184,7 @@ export class Critters {
     const all = Object.values(this.meshes); if (this.tailMesh) all.push(this.tailMesh);
     for (const p of all) { p.m.count = p.n; if (p.n) { p.m.instanceMatrix.needsUpdate = true; const a = p.g.attributes; a.iSkin.needsUpdate = a.iMain.needsUpdate = a.iAcc.needsUpdate = true; } }
     if (this.tailMesh) this.tailMesh.n = 0;
+    this.flies.end();
   }
   // ducks paddle about; chased, they splash up and fly off a little way
   stepDuck(f, dt, d, dx, dz) {

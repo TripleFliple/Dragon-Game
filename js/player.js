@@ -42,6 +42,7 @@ export class Player {
   }
   update(dt) {
     const g = this.g, ctrl = g.ctrl, keys = g.keys, A = this.A, w = g.world;
+    if (g.boats && g.boats.driving) { P.vel.set(0, 0, 0); P.turnLeft = 0; P.sprint = false; P.exert = 1; return; }      // at the wheel of a ship: the stick steers it
     const sm = STAGES[S.stage].speed, size = P.size, rad = .45 * size;
     const fx = Math.sin(g.camYaw), fz = Math.cos(g.camYaw), rx = -fz, rz = fx;
     let mx = ctrl.mv.x, my = ctrl.mv.y;
@@ -154,6 +155,7 @@ export class Player {
     }
     // buildings, walls, towers, floating islands
     this.colFloor = collide(g.colliders, P.pos, rad, size * 1.2);
+    if (g.boats) this.colFloor = Math.max(this.colFloor, g.boats.collide(P.pos, rad, size * 1.2));
     // the realistic dragon is long: its chest, neck, head and tail must not sink into trunks, rocks or walls either
     const D = g.dragon;
     if (D && D.rig && D.B && D.B.head && P.mode !== 'climb') {
@@ -169,7 +171,7 @@ export class Player {
           const k = (R - d) / d; P.pos.x += dx * k; P.pos.z += dz * k; q.x += dx * k; q.z += dz * k;
         });
         cq.set(q.x, q.y - rr, q.z); const bx = cq.x, bz = cq.z;
-        collide(g.colliders, cq, rr, rr * 2);
+        collide(g.colliders, cq, rr, rr * 2); if (g.boats && !g.boats.on) g.boats.collide(cq, rr, rr * 2, false);
         P.pos.x += cq.x - bx; P.pos.z += cq.z - bz;
       }
     }
@@ -198,14 +200,16 @@ export class Player {
 
   // ---------- survival ----------
   survival(dt) {
-    const g = this.g, A = this.A, b = P.mode === 'swim' ? 'ocean' : g.curBiome, c = this.comfort(b), mul = (c === 'harsh' ? 2.5 : c === 'comfy' ? .8 : 1) * P.exert;
-    S.food = Math.max(0, S.food - .3 * mul * dt); S.water = 100; // no more thirst: food is the only need
+    const g = this.g, A = this.A, b = P.mode === 'swim' ? 'ocean' : g.curBiome, c = this.comfort(b), mul = (c === 'harsh' ? 1.8 : c === 'comfy' ? .75 : 1) * (1 + (P.exert - 1) * .6) * (g.T < (g.blessT || 0) ? .5 : 1);
+    S.full = Math.max(0, (S.full || 0) - dt);                          // a good meal keeps you full for a while before the bar goes down again
+    S.food = Math.max(0, S.food - (S.full > 0 ? .02 : .115) * mul * dt); S.water = 100; // no more thirst: food is the only need
     const under = P.pos.y + 1.25 * P.size < g.world.waterAt(P.pos.x, P.pos.z) - .05;
     S.under = under;
-    if (under) { S.oxy = Math.max(0, S.oxy - dt); if (S.oxy < A.oxy * .35) g.hint('oxy', 'Running out of air! Swim up', 2); } else S.oxy = Math.min(A.oxy, S.oxy + dt * 5);
-    if (S.food <= 0 || S.water <= 0) { S.health -= 2.5 * dt; S.lastHurt = S.food <= 0 ? 'food' : 'water'; g.hint('starve' + S.lastHurt, S.lastHurt === 'food' ? 'So hungry! Find food fast' : 'So thirsty! Find water fast', 2.5); }
+    if (under && g.save.design.cover === 'slick') { S.oxy = A.oxy; g.hint('gills', 'Your slick skin breathes under water. Stay down as long as you like!', 3); }
+    else if (under) { S.oxy = Math.max(0, S.oxy - dt); if (S.oxy < A.oxy * .35) g.hint('oxy', 'Running out of air! Swim up', 2); } else S.oxy = Math.min(A.oxy, S.oxy + dt * 5);
+    if (S.food <= 0 || S.water <= 0) { S.health -= 1.2 * dt; S.lastHurt = S.food <= 0 ? 'food' : 'water'; g.hint('starve' + S.lastHurt, S.lastHurt === 'food' ? 'So hungry! Find food fast' : 'So thirsty! Find water fast', 2.5); }
     else if (S.oxy <= 0) { S.health -= 12 * dt; S.lastHurt = 'oxy'; }
-    else if (S.food > 50 && S.water > 50) S.health = Math.min(100, S.health + 3 * dt);
+    else if (S.food > 30 && S.water > 50) S.health = Math.min(100, S.health + 3 * dt);
     if (S.food < 25) g.hint('lowfood', 'Getting hungry. Look for fruit, small animals or fish', 2.5);
     if (S.stage < 2 && S.food > 40 && S.water > 40) S.growth += GROW.passive * dt;   // slow on its own: eating is what makes a dragon grow
     if (S.stage < 2 && S.growth >= 100) {
@@ -234,7 +238,7 @@ export class Player {
   respawn() {
     const g = this.g, n = g.save.nest;
     S.stage = /[?&]grown/.test(location.search) ? 2 : 0; S.growth = 0;   // ?grown: start grown up, for testing
-    S.food = 100; S.water = 100; S.health = 100; S.dead = false; S.lastHurt = '';
+    S.food = 100; S.full = 60; S.water = 100; S.health = 100; S.dead = false; S.lastHurt = '';
     this.refresh(); S.oxy = this.A.oxy;
     P.pos.set(n.x, n.y + .12, n.z); P.vel.set(0, 0, 0); P.mode = 'ground'; P.tree = null; P.yaw = 0;
     g.applyStage();
@@ -249,7 +253,7 @@ export class Player {
     const range = def.range * (.6 + P.size * .4);
     if (pw === 'lightning') { if (Math.random() < .35) { for (let k = 0; k < 6; k++) g.fx.emit(this.tmp.copy(m).addScaledVector(dir, range * k / 6 + Math.random()), def.color, 1, .5, .3, .25); } }
     else g.fx.emit(m.clone(), def.color, 2, 1.2, .25 + P.size * .25, .5, pw === 'water' ? 6 : pw === 'ice' ? 1 : -1.5, this.tmp.copy(dir).multiplyScalar(range * 1.4).add(P.vel), 1.8);
-    S.food = Math.max(0, S.food - dt * .4);
+    S.food = Math.max(0, S.food - dt * .15);
     const inCone = (x, y, z) => { const dx = x - m.x, dy = y - m.y, dz = z - m.z, d = Math.hypot(dx, dy, dz); return d < range && (dx * dir.x + dz * dir.z) / (d || 1) > (pw === 'lightning' ? .85 : .65); };
     g.critters.daze(inCone, pw);
     if (g.rivalNear && inCone(g.rivalNear.x, g.rivalNear.y + 1, g.rivalNear.z)) g.rivalNear.startle = 1;

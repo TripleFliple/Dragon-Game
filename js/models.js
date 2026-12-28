@@ -301,6 +301,7 @@ export function makeHumanGeometries() {
 // mixes in each villager's own colours, so one material and a few meshes draw everyone.
 export const peopleParts = { ready: false, geo: {}, meta: null };
 export const animalParts = { ready: false, geo: {}, meta: null };
+export const friendParts = { ready: false, geo: {}, meta: null };   // cat, dog, unicorn, rat, dragonfly (js/friends.js)
 async function loadPack(base, into, mirror) {
   try {
     const [meta, buf] = await Promise.all([fetch(base + '.json').then(r => r.json()), fetch(base + '.bin').then(r => r.arrayBuffer())]);
@@ -318,7 +319,7 @@ async function loadPack(base, into, mirror) {
   } catch (e) { console.warn('Models missing: ' + base + ', using simple shapes', e); }
 }
 export const loadPeople = () => loadPack('models/people/people', peopleParts, /^(arm|leg)_/);
-export const loadAnimals = () => loadPack('models/animals/animals', animalParts, null);
+export const loadAnimals = () => Promise.all([loadPack('models/animals/animals', animalParts, null), loadPack('models/animals/friends', friendParts, /_wing$/)]);
 function mirrorX(g) {
   const m = new THREE.BufferGeometry(), p = g.attributes.position.array.slice(), n = g.attributes.normal.array.slice(), ix = g.index.array.slice();
   for (let i = 0; i < p.length; i += 3) { p[i] = -p[i]; n[i] = -n[i]; }
@@ -455,6 +456,15 @@ function worldTex(name, repeat) {
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+// trees that stand between the camera and the dragon open up around it, so they never hide the view (SEE = how far away the dragon is)
+export const SEE = { value: 0 };
+export const SEE_CUT = 'float sd=-vSee.z;if(uSee>0.&&sd<uSee){float sr=length(vSee.xy)/max(sd,.1);float sh=max(smoothstep(.62,.36,sr)*smoothstep(0.,2.,uSee-sd),smoothstep(5.,2.5,sd));if(sh>.02&&fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))<sh)discard;}';
+function seeThrough(m) {
+  const old = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { if (old) old.call(m, sh, r); sh.uniforms.uSee = SEE;
+    sh.vertexShader = 'varying vec3 vSee;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvSee = mvPosition.xyz;');
+    sh.fragmentShader = 'uniform float uSee; varying vec3 vSee;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + SEE_CUT); };
+  const key = (old || '').toString(); m.customProgramCacheKey = () => 'see' + key; return m;
+}
 function worldMat(name) {
   if (worldMats[name]) return worldMats[name];
   let m;
@@ -499,6 +509,7 @@ function worldMat(name) {
   } else if (name.startsWith('bark_')) {
     m = new THREE.MeshLambertMaterial({ map: worldTex(name + '.jpg', true), vertexColors: true });
   } else m = new THREE.MeshLambertMaterial({ vertexColors: true });
+  if (name === 'leaves' || name === 'foliage' || name === 'far' || name.startsWith('bark_')) seeThrough(m);
   return worldMats[name] = m;
 }
 function worldFromGLTF(gltf, type) {

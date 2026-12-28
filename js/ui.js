@@ -28,6 +28,7 @@ export class UI {
     $('mGrowUp').addEventListener('click', () => { this.close('ovMenu'); if (S.stage < 2) game.player.growUp(); else this.toast('Already grown up', 1.5); });
     $('mRefill').addEventListener('click', () => { S.food = S.water = S.health = 100; this.close('ovMenu'); });
     $('mBuild').addEventListener('click', () => { this.close('ovMenu'); game.buildNestHere(); });
+    $('mBurrow').addEventListener('click', () => { this.close('ovMenu'); game.digBurrow(); });
     $('mQuality').addEventListener('click', () => { game.cycleQuality(); this.openMenu(); });
     document.body.classList.toggle('swapped', !!game.save.swap);
     $('mSwap').addEventListener('click', () => { game.save.swap = !game.save.swap; document.body.classList.toggle('swapped', game.save.swap); game.saveNow && game.saveNow(); this.openMenu(); });
@@ -102,7 +103,7 @@ export class UI {
     $('mSwap').textContent = s.swap ? 'Stick on the right (tap to swap)' : 'Stick on the left (tap to swap)';
     $('mQuality').textContent = 'Graphics: ' + (s.quality || 'auto') + (s.quality === 'auto' || !s.quality ? ` (${g.qName})` : '');
     const stored = (s.stored || []).length, bonds = Object.entries(s.bonds || {}).filter(([, v]) => v > 0).length;
-    $('nestInfo').textContent = `Treasures at your nest: ${stored}. Towns that know you: ${bonds}. Breath powers: ${(s.powers || ['puff']).map(p => POWERS[p].name).join(', ')}. Nest spots won: ${(s.territories || []).length}.`;
+    $('nestInfo').textContent = `Treasures at your nest: ${stored}, in your burrow chest: ${(s.chest || []).length}. Towns that know you: ${bonds}. Breath powers: ${(s.powers || ['puff']).map(p => POWERS[p].name).join(', ')}. Nest spots won: ${(s.territories || []).length}.`;
     this.open('ovMenu');
   }
   togglePowers(force) {
@@ -140,6 +141,8 @@ export class UI {
     S_.cities.forEach(c => out.push([c.x, c.z, '#e74c3c', 5, c.name])); S_.forts.forEach(c => out.push([c.x, c.z, '#8e44ad', 4, c.name])); S_.villages.forEach(c => out.push([c.x, c.z, '#ff9a3c', 3, c.name])); S_.sky.forEach(c => out.push([c.x, c.z, '#ffffff', 4, c.name]));
     S_.territories.forEach(t => out.push([t.x, t.z, (s.territories || []).includes(t.id) ? '#2ecc71' : '#222222', 3]));
     for (const k in S_.shrines) { const sh = S_.shrines[k]; out.push([sh.x, sh.z, (s.powers || []).includes(k) ? '#2ecc71' : '#ffd23f', 4, 'star']); }
+    if (g.boats) for (const b of g.boats.list) if (b.type === 'big') out.push([b.x, b.z, '#a5673a', 4, b.name]);
+    if (S_.seaCity && (s.visited || []).includes('city')) out.push([S_.seaCity.x, S_.seaCity.z, '#35e0d0', 5, 'star']);
     return out;
   }
   drawMap(cv, cx, cz, span, rotate) {
@@ -156,7 +159,7 @@ export class UI {
     }
     const s = g.save, n = s.nest;
     const ring = (px, pz, col) => { const [u, v] = toPx(px, pz); x.strokeStyle = col; x.lineWidth = 3; x.beginPath(); x.arc(u, v, 6, 0, TAU); x.stroke(); };
-    ring(n.x, n.z, '#ffd23f');
+    ring(n.x, n.z, '#ffd23f'); if (s.burrow) ring(s.burrow.x, s.burrow.z, '#a8743f');
     const q = s.quest; if (q) { const tx = q.type === 'ride' ? q.tx : q.got || (q.type === 'hunt' && q.have >= q.need) ? g.questHome().x : q.x, tz = q.type === 'ride' ? q.tz : q.got || (q.type === 'hunt' && q.have >= q.need) ? g.questHome().z : q.z; if (tx !== undefined) ring(tx, tz, '#ff7b39'); }
     if (s.bag) ring(s.bag.x, s.bag.z, '#ff4d8a');
     if (W < 300 && g.goal) { const t = g.goal(); if (t) { // the goal: a ring if on the mini-map, else a pointer at its edge
@@ -183,7 +186,11 @@ export class UI {
     if (c) { $('cName').textContent = c.info.name + ' vs ' + c.rival.name; $('cTime').textContent = Math.max(0, Math.ceil(c.limit - c.t)) + 's'; const unit = c.kind === 'race' ? ' rings' : c.kind === 'highest' ? ' high' : c.kind === 'roar' ? ' roars' : ' caught'; $('cScore').textContent = `You ${c.me}${unit}  ·  ${c.rival.name} ${c.them}${unit}`; }
     this.hudT -= dt; if (this.hudT > 0) return; this.hudT = .1;
     const A = g.player.A;
-    $('mFood').style.width = S.food + '%'; $('mHealth').style.width = Math.max(0, S.health) + '%';
+    $('mFood').style.width = S.food + '%';
+    { // getting hungry: the bar turns red and pulses, faster and stronger the emptier it is
+      const k = clamp((35 - S.food) / 35, 0, 1), row = $('mFood').closest('.m'); row.classList.toggle('hungry', k > 0);
+      if (k > 0) row.style.setProperty('--beat', (1.25 - .75 * k).toFixed(2) + 's');
+    } $('mHealth').style.width = Math.max(0, S.health) + '%';
     $('mGrow').style.width = (S.stage >= 2 ? 100 : Math.min(100, S.growth)) + '%'; $('stage').textContent = STAGES[S.stage].name;
     const under = S.oxy < A.oxy - .01; $('oxyRow').style.display = under ? '' : 'none'; $('mOxy').style.width = S.oxy / A.oxy * 100 + '%';
     if (under) { // default blue, slowly turning red over the last quarter of air; a gentle white pulse while underwater

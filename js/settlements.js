@@ -2,6 +2,7 @@
 // Each settlement becomes ONE merged mesh (one draw call) plus colliders the
 // dragon can bump into and land on, plus the humans who live there.
 
+import { caveMouth } from './caves.js';
 import { TAU, rng, personName } from './core.js';
 import { dressUp } from './wardrobe.js';
 import { mergePieces, propModels, variantsOf } from './models.js';
@@ -515,7 +516,7 @@ export function buildSettlements(world, scene, colliders) {
     out.all.push(s);
   }
   // secret caves in the hillsides: a dark opening framed by rocks; inside, tunnels and chambers to explore
-  { const r = rng(world.seed ^ 0xca7e), caves = world.sites.caves = [], rockM = new THREE.MeshLambertMaterial({ color: '#7a6c5c', flatShading: true }), holeM = new THREE.MeshBasicMaterial({ color: '#070605' });
+  { const r = rng(world.seed ^ 0xca7e), caves = world.sites.caves = [], _ = 0;
     const H = (x, z) => world.heightAt(x, z);
     for (let tries = 0; tries < 3000 && caves.length < 12; tries++) {
       const x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8, h = H(x, z);
@@ -524,11 +525,8 @@ export function buildSettlements(world, scene, colliders) {
       if (sl < .55 || sl > 1.6) continue;
       const dx = -gx / sl, dz = -gz / sl, yaw = Math.atan2(dx, dz);                       // the opening looks downhill
       const mx = x + dx * .6, mz = z + dz * .6, my = H(x + dx * .6, z + dz * .6) + .5;
-      const hole = new THREE.Mesh(new THREE.CircleGeometry(3.4, 20, 0, Math.PI), holeM); hole.position.set(mx, my - .3, mz); hole.rotation.y = yaw; scene.add(hole); out.meshes.push(hole);
-      for (let k = 0; k <= 9; k++) { const a = k / 9 * Math.PI, rr = r.range(1, 1.8), px = Math.cos(a) * 4.1, py = Math.sin(a) * 4.1;
-        const m = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), rockM); m.position.set(mx + Math.cos(yaw) * px + dx * .3, my - .3 + py, mz - Math.sin(yaw) * px + dz * .3); m.rotation.set(r() * 3, r() * 3, r() * 3); scene.add(m); out.meshes.push(m); }
-      for (let k = 0; k < 4; k++) { const a = r() * TAU, d = r.range(4, 8), px = mx + dx * 3 + Math.cos(a) * d, pz = mz + dz * 3 + Math.sin(a) * d, m = new THREE.Mesh(new THREE.DodecahedronGeometry(r.range(.5, 1.3), 0), rockM);
-        m.position.set(px, H(px, pz), pz); m.rotation.set(r() * 3, r() * 3, r() * 3); scene.add(m); out.meshes.push(m); }
+      for (let k = 0; k < 10; k++) { r(); r(); r(); r(); } for (let k = 0; k < 4; k++) { r(); r(); r(); r(); r(); r(); }   // same dice as before, so caves stay where they were in older worlds
+      const seed = (caves.length + 1) * 101 + (world.seed % 997), mouth = caveMouth(world, mx, my, mz, yaw, seed); scene.add(mouth); mouth.traverse(o => { if (o.isMesh) out.meshes.push(o); });
       const ox = x + dx * 6, oz = z + dz * 6;
       caves.push({ x, z, y: h });
       out.portals.push({ id: 'cave', place: 'cave', seed: caves.length * 101 + (world.seed % 997), name: 'A secret cave', x: mx, z: mz, y: my + 1.2, r: 3.2, ry: 3.5, out: { x: ox, y: H(ox, oz) + .6, z: oz, yaw } });

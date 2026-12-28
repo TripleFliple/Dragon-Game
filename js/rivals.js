@@ -89,7 +89,7 @@ export class Contest {
           const depth = w.waterAt(x, z) - w.heightAt(x, z); if (air || (water ? depth > 4 : depth < -.5 && clearSpot(w, x, z))) break;
         }
         const gh = w.heightAt(x, z), wl = w.waterAt(x, z);
-        const y = water ? Math.max(gh + 1.5, wl - 1.2) : air ? (big ? Math.max(Math.max(gh, wl) + 16, T.y + 14 + 12 * Math.sin(k * 1.9)) : Math.max(gh, wl) + 12 + k * 3) : Math.max(gh, wl) + 1.6;
+        const y = rv.sea ? T.y + 10 + 7 * Math.sin(k * 1.7) : water ? Math.max(gh + 1.5, wl - 1.2) : air ? (big ? Math.max(Math.max(gh, wl) + 16, T.y + 14 + 12 * Math.sin(k * 1.9)) : Math.max(gh, wl) + 12 + k * 3) : Math.max(gh, wl) + 1.6;
         this.route.push(new THREE.Vector3(x, y, z));
       }
       this.route.push(new THREE.Vector3(T.x, T.y + (air ? 8 : 1.5), T.z));

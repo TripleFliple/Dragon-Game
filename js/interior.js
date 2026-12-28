@@ -10,6 +10,7 @@
 import { TAU, clamp, lerp, rng } from './core.js';
 import { POWERS, SIZE_K, GROW } from './config.js';
 import { Particles } from './fx.js';
+import { caveDef, caveDecor, rockShell, burrowDef, burrowDecor, burrowHoard, Rats } from './caves.js';
 const THREE = window.THREE;
 
 const MATS = {   // floor tile colours, wall and ceiling colours, tile size
@@ -23,7 +24,7 @@ const MATS = {   // floor tile colours, wall and ceiling colours, tile size
   woodb: { floor: ['#9a7048', '#8a6342'], wall: '#e7d9f0', ceil: '#7d5b3d', tile: .55, planks: true }
 };
 const hex = h => new THREE.Color(h);
-const lamC = {}; const lam = c => lamC[c] || (lamC[c] = new THREE.MeshLambertMaterial({ color: c }));
+const lamC = {}; export const lam = c => lamC[c] || (lamC[c] = new THREE.MeshLambertMaterial({ color: c }));
 
 function floorAt(c, x, z) {
   if (typeof c.y === 'number') return c.y;
@@ -79,30 +80,6 @@ function homeDef(seed) {
     spawn: { x: 0, z: dpt / 2 - 1.1, yaw: Math.PI }, exits: [{ x: 0, z: dpt / 2 - .15, r: .75, portal: 'home' }] };
 }
 
-// ---------- a secret cave: tunnels and domed chambers, each chamber with something different in it ----------
-const CAVE_KINDS = ['crystals', 'mushrooms', 'pool', 'treasure'];
-function caveDef(seed) {
-  const r = rng(seed * 7717 + 3), cells = [], rooms = [];
-  let x = 0, z = 0, dir = 0;                                     // dir 0: +z, 1: +x, -1: -x
-  cells.push({ t: 'box', x0: -4, x1: 4, z0: 0, z1: 10, y: 0, h: 8, mat: 'cave' });
-  z = 10;
-  const n = r.int(2, 4), kinds = CAVE_KINDS.slice().sort(() => r() - .5);
-  for (let i = 0; i < n; i++) {
-    const R = r.range(11, 16), L = r.range(8, 16), H = r.range(13, 20);
-    // tunnel, then a chamber at its end
-    if (dir === 0) { cells.push({ t: 'box', x0: x - 4, x1: x + 4, z0: z, z1: z + L, y: 0, h: 8, mat: 'cave' }); z += L + R - .5; }
-    else { const x2 = x + dir * L; cells.push({ t: 'box', x0: Math.min(x, x2), x1: Math.max(x, x2), z0: z - 4, z1: z + 4, y: 0, h: 8, mat: 'cave' }); x = x2 + dir * (R - .5); }
-    const kind = i === n - 1 ? 'treasure' : kinds.filter(k => k !== 'treasure')[i % 3];
-    const c = { t: 'circle', cx: x, cz: z, r: R, y: 0, h: H, mat: 'cave', dome: true, kind, msg: { crystals: 'A grotto full of glowing crystals', mushrooms: 'Glowing mushrooms! They look tasty', pool: 'A still underground pool, lit from below', treasure: 'Something glitters in the dark...' }[kind] };
-    cells.push(c); rooms.push(c);
-    // leave the chamber on the far side or to one side
-    const nd = i % 2 === 0 ? (r() < .5 ? 1 : -1) : 0;
-    if (nd === 0) { z += R - .5; dir = 0; } else { x += nd * (R - .5); dir = nd; }
-  }
-  return { key: 'cave', seed, name: 'A secret cave', bg: '#0b0a09', light: ['#efe4d4', '#5a4e40', .5, .28], cells, rooms,
-    spawn: { x: 0, z: 4, yaw: 0 }, exits: [{ x: 0, z: .8, r: 3, portal: 'cave' }] };
-}
-
 // ---------- building a place from its cells ----------
 function buildPlace(def) {
   const scene = new THREE.Scene(); scene.background = hex(def.bg); scene.fog = new THREE.Fog(def.bg, 14, 95);
@@ -113,7 +90,8 @@ function buildPlace(def) {
   const shade = (h, k) => hex(h).multiplyScalar(k);
   // the cell (other than self) that both ends of a wall piece open into, if any
   const opensInto = (self, pts) => { for (const c of cells) if (c !== self && pts.every(([x, z]) => within(c, x, z))) return c; return null; };
-  for (const c of cells) {
+  if (def.rock) scene.add(new THREE.Mesh(rockShell(def), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  else for (const c of cells) {
     const M = MATS[c.mat], down = c.steps ? 1.4 : .4;       // walls reach a little below the floor and above the ceiling: no cracks
     if (c.t === 'box') {
       const T = M.tile, nx = Math.max(1, Math.round((c.x1 - c.x0) / (M.planks ? 2.2 : T))), nz = Math.max(1, Math.round((c.z1 - c.z0) / (c.steps ? .9 : T)));
@@ -176,18 +154,18 @@ function buildPlace(def) {
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+  if (P.length) scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
   const place = { def, scene, cells, anim: [], solids: [], food: [], pickups: [], fx: new Particles(scene, 600) };
   DECOR[def.key] && DECOR[def.key](place);
   return place;
 }
 
 // ---------- decorations ----------
-function add(place, geo, mat, x, y, z, ry = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; place.scene.add(m); return m; }
+export function add(place, geo, mat, x, y, z, ry = 0) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; place.scene.add(m); return m; }
 const B = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 // a solid box sitting on the floor (bottom at y), that you bump into, or land on if you jump high enough
-function solid(place, w, h, d, mat, x, y, z, opt = {}) { const m = add(place, B(w, h, d), mat, x, y + h / 2, z); place.solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, top: y + h, ...opt }); return m; }
-function torch(place, x, y, z, color = '#ffb347', light = true) {
+export function solid(place, w, h, d, mat, x, y, z, opt = {}) { const m = add(place, B(w, h, d), mat, x, y + h / 2, z); place.solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, top: y + h, ...opt }); return m; }
+export function torch(place, x, y, z, color = '#ffb347', light = true) {
   add(place, new THREE.CylinderGeometry(.08, .12, .7, 6), lam('#4a3a2a'), x, y, z);
   const f = add(place, new THREE.ConeGeometry(.16, .45, 6), new THREE.MeshBasicMaterial({ color }), x, y + .55, z);
   place.anim.push(t => { f.scale.y = 1 + .25 * Math.sin(t * 17 + x * 3); });
@@ -201,7 +179,7 @@ function glowTex() {
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.25, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64);
   return _glow = new THREE.CanvasTexture(c);
 }
-function halo(place, x, y, z, size, color, op = .5) {
+export function halo(place, x, y, z, size, color, op = .5) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false }));
   s.position.set(x, y, z); s.scale.set(size, size, 1); place.scene.add(s); return s;
 }
@@ -215,17 +193,17 @@ const crystalMats = {};
 function crystalMat(color) { return crystalMats[color] || (crystalMats[color] = {
   shell: new THREE.MeshPhongMaterial({ color, emissive: color, emissiveIntensity: .35, specular: '#ffffff', shininess: 120, transparent: true, opacity: .55, flatShading: true, side: THREE.DoubleSide, depthWrite: false }),
   core: new THREE.MeshBasicMaterial({ color: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), .55), transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }) }); }
-function crystal(place, x, y, z, size, color, rx = 0, rz = 0, ry = 0) {
+export function crystal(place, x, y, z, size, color, rx = 0, rz = 0, ry = 0) {
   const grp = new THREE.Group(), len = 1 + size * .9 + Math.random() * .6, m = crystalMat(color), geo = crystalGeo(Math.round(len * 2) / 2);
   const shell = new THREE.Mesh(geo, m.shell), core = new THREE.Mesh(geo, m.core); core.scale.set(.45, .92, .45); core.position.y = .04;
   grp.add(core, shell); grp.position.set(x, y, z); grp.rotation.set(rx, ry, rz); grp.scale.setScalar(size * .6); place.scene.add(grp); return grp;
 }
-function cluster(place, x, y, z, size, colors, rr, n = 5) {
+export function cluster(place, x, y, z, size, colors, rr, n = 5) {
   for (let k = 0; k < n; k++) crystal(place, x + rr.range(-.3, .3) * size, y, z + rr.range(-.3, .3) * size, size * rr.range(.45, 1), colors[k % colors.length], rr.range(-.5, .5), rr.range(-.5, .5), rr() * TAU);
   halo(place, x, y + size * .6, z, size * 3.5, colors[0], .28);
 }
 // magic sparkles: tiny lights that drift and twinkle (one draw call, animated on the graphics card)
-function sparkles(place, cx, cy, cz, R, H, n, colors) {
+export function sparkles(place, cx, cy, cz, R, H, n, colors) {
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), ph = new Float32Array(n), c = new THREE.Color();
   for (let i = 0; i < n; i++) { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * R; pos[i * 3] = cx + Math.cos(a) * d; pos[i * 3 + 1] = cy + Math.random() * H; pos[i * 3 + 2] = cz + Math.sin(a) * d;
     c.set(colors[i % colors.length]); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; ph[i] = Math.random() * 100; }
@@ -236,7 +214,7 @@ function sparkles(place, cx, cy, cz, R, H, n, colors) {
   const p = new THREE.Points(g, mat); p.frustumCulled = false; place.scene.add(p);
   place.anim.push(t => { mat.uniforms.t.value = t; });
 }
-function pickupGlow(place, x, y, z, color) { const h = halo(place, x, y, z, 1.6, color, .5); place.anim.push(t => { h.material.opacity = .35 + .2 * Math.sin(t * 3); }); return h; }
+export function pickupGlow(place, x, y, z, color) { const h = halo(place, x, y, z, 1.6, color, .5); place.anim.push(t => { h.material.opacity = .35 + .2 * Math.sin(t * 3); }); return h; }
 
 const DECOR = {
   palace(pl) {
@@ -335,54 +313,18 @@ const DECOR = {
     const wl = new THREE.PointLight('#ffe8c8', .45, 7, 1.6); wl.position.set(bx, 2.6, (bc.z0 + bc.z1) / 2); pl.scene.add(wl);
     add(pl, new THREE.PlaneGeometry(3.6 * 0 + 1.2, 2.2), new THREE.MeshBasicMaterial({ color: '#e8f4ff' }), 0, 1.1, D / 2 - .02, Math.PI);   // light through the front door
   },
-  cave(pl) {
-    const d = pl.def, rr = rng(d.seed * 13 + 1), s = pl.scene;
-    torch(pl, 3.4, 2.4, 5, '#ffb347');
-    for (const c of d.rooms) {
-      const X = c.cx, Z = c.cz;
-      if (c.kind === 'crystals') {
-        const COLS = rr.pick([['#8fe8ff', '#b9a4ff'], ['#ffb8f0', '#e2c8ff'], ['#9dffe0', '#8fe8ff']]);
-        for (let k = 0; k < 9; k++) { const a = rr() * TAU, dd = rr.range(3, c.r - 1.5); cluster(pl, X + Math.cos(a) * dd, 0, Z + Math.sin(a) * dd, rr.range(1, 2.4), COLS, rr, rr.int(3, 6)); }
-        const l = new THREE.PointLight(COLS[0], 1.6, c.r * 3, 1.4); l.position.set(X, c.h * .5, Z); s.add(l);
-        sparkles(pl, X, 0, Z, c.r * .9, c.h * .9, 160, [...COLS, '#ffffff']);
-      } else if (c.kind === 'mushrooms') {
-        const caps = ['#5ad6ff', '#b07bff', '#7dffb0'];
-        for (let k = 0; k < 26; k++) { const a = rr() * TAU, dd = rr.range(2, c.r - 1), x = X + Math.cos(a) * dd, z = Z + Math.sin(a) * dd, h = rr.range(.4, 1.6), col = caps[k % 3];
-          add(pl, new THREE.CylinderGeometry(.08 * h + .05, .12 * h + .06, h, 8), lam('#e8e2d0'), x, h / 2, z);
-          const cap = add(pl, new THREE.SphereGeometry(.35 * h + .15, 12, 6, 0, TAU, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: col }), x, h, z); cap.scale.y = .6;
-          if (k % 3 === 0) halo(pl, x, h, z, 1.5 + h, col, .35);
-          if (k < 6) pl.food.push({ x, z, y: h, mesh: cap, kind: 'mushroom', r: 1.2 + h * .5 }); }
-        const l = new THREE.PointLight('#8fd8ff', 1.3, c.r * 3, 1.4); l.position.set(X, 3, Z); s.add(l);
-        sparkles(pl, X, 0, Z, c.r * .8, c.h * .6, 120, ['#9dffe0', '#bff4ff']);
-      } else if (c.kind === 'pool') {
-        const wm = new THREE.MeshBasicMaterial({ color: '#2fa8c8', transparent: true, opacity: .7 }), p = add(pl, new THREE.CircleGeometry(c.r * .55, 40), wm, X, .05, Z); p.rotation.x = -Math.PI / 2;
-        const l = new THREE.PointLight('#40d0ff', 1.6, c.r * 3, 1.3); l.position.set(X, -1, Z); s.add(l); halo(pl, X, .3, Z, c.r * 1.5, '#40d0ff', .3);
-        pl.anim.push(t => { wm.opacity = .6 + .1 * Math.sin(t * 1.2); l.intensity = 1.5 + .3 * Math.sin(t * .9); });
-        for (let k = 0; k < 8; k++) { const a = k / 8 * TAU + rr() * .4, dd = c.r * .55 + rr.range(.5, 2); add(pl, new THREE.DodecahedronGeometry(rr.range(.4, 1.1), 0), lam('#6e6458'), X + Math.cos(a) * dd, .2, Z + Math.sin(a) * dd); }
-        sparkles(pl, X, .3, Z, c.r * .5, 5, 90, ['#bff4ff', '#ffffff']);
-      } else {
-        // a treasure chest on a rock, glittering coins around it
-        const cx = X, cz = Z;
-        solid(pl, 1.4, .9, 1, lam('#7a4e2a'), cx, 0, cz); add(pl, new THREE.CylinderGeometry(.5, .5, 1.4, 12, 1, false, 0, Math.PI).rotateZ(Math.PI / 2), lam('#8a5a32'), cx, .9, cz);
-        add(pl, B(1.45, .12, 1.05), lam('#d8b24a'), cx, .45, cz); add(pl, B(.2, .25, .1), lam('#d8b24a'), cx, .8, cz + .52);
-        for (let k = 0; k < 30; k++) { const a = rr() * TAU, dd = rr.range(.9, 2.5); add(pl, new THREE.CylinderGeometry(.09, .09, .03, 8), lam('#f0c84a'), cx + Math.cos(a) * dd, .02, cz + Math.sin(a) * dd).rotation.x = rr.range(-.3, .3); }
-        pickupGlow(pl, cx, 1.4, cz, '#ffd86a');
-        pl.pickups.push({ x: cx, z: cz, r: 2.2, give: rr.pick([['Golden crown', 'coin'], ['Big gem', 'gem'], ['Old silver cup', 'coin'], ['Glowing pearl', 'pearl']]) });
-        const l = new THREE.PointLight('#ffcc70', 1.2, 22, 1.5); l.position.set(cx, 3, cz); s.add(l);
-        torch(pl, X - c.r * .6, 2.4, Z, '#ffb347', false); torch(pl, X + c.r * .6, 2.4, Z, '#ffb347', false);
-      }
-    }
-  }
+  cave: pl => caveDecor(pl),
+  burrow: pl => burrowDecor(pl)
 };
 function floorZ(pl, x, z) { let f = -1e9; for (const c of pl.cells) if (within(c, x, z)) f = Math.max(f, floorAt(c, x, z)); return f; }
 let _wt = null;
-function waterTex() {
+export function waterTex() {
   if (_wt) return _wt;
   const c = document.createElement('canvas'); c.width = 64; c.height = 64; const x = c.getContext('2d'); x.fillStyle = '#9ab89a'; x.fillRect(0, 0, 64, 64);
   for (let i = 0; i < 40; i++) { x.fillStyle = `rgba(255,255,255,${.1 + Math.random() * .25})`; x.fillRect(Math.random() * 64, Math.random() * 64, 2 + Math.random() * 8, 1.5); }
   _wt = new THREE.CanvasTexture(c); _wt.wrapS = _wt.wrapT = THREE.RepeatWrapping; return _wt;
 }
-const defOf = p => p.place === 'home' ? homeDef(p.seed) : p.place === 'cave' ? caveDef(p.seed) : PLACES[p.place];
+const defOf = p => p.place === 'home' ? homeDef(p.seed) : p.place === 'cave' ? caveDef(p.seed) : p.place === 'burrow' ? burrowDef() : PLACES[p.place];
 
 // ---------- going in and out, and moving about inside ----------
 export class Interiors {
@@ -399,7 +341,8 @@ export class Interiors {
   enter(p) {
     const def = defOf(p); if (!def) return;
     const key = p.place + (p.seed ?? ''), pl = this.built[key] || (this.built[key] = buildPlace(def));
-    for (const f of pl.food) f.mesh.visible = true; for (const q of pl.pickups) q.taken = false;   // the table is laid again each visit
+    pl.game = this.g; if (p.place === 'sewer' && !pl.rats) pl.rats = new Rats(pl); if (pl.chest) burrowHoard(pl, this.g.save.chest || []);
+    for (const f of pl.food) { f.mesh.visible = true; if (f.also) f.also.visible = true; } for (const q of pl.pickups) q.taken = false;   // the table is laid again each visit
     const sp = (def.spawns && def.spawns[p.id]) || def.spawn, g = this.g;
     this.cur = pl; this.portal = p; this.pos = new THREE.Vector3(sp.x, floorZ(pl, sp.x, sp.z), sp.z); this.vy = 0; this.yaw = sp.yaw; this.pitch = -.1; this.seen = new Set(); this.ground = true;
     g.inside = this;
@@ -434,7 +377,7 @@ export class Interiors {
     // things to find: messages, food, treasure, the crystal's power
     for (const c of pl.cells) if (c.msg && !this.seen.has(c) && within(c, p.x, p.z, 1)) { this.seen.add(c); g.toast(c.msg, 3.5); }
     for (const fd of pl.food) if (fd.mesh.visible && Math.hypot(p.x - fd.x, p.z - fd.z) < (fd.r || .7 + size * .6) && S.food < 98) {
-      fd.mesh.visible = false; S.food = Math.min(100, S.food + 18); if (S.stage < 2) S.growth += 12 * GROW.meal; pl.fx.emit(fd.mesh.position, ['#ffe27a', '#ffffff'], 12, 1.5, .12, .6, 1);
+      fd.mesh.visible = false; if (fd.also) fd.also.visible = false; S.food = Math.min(100, S.food + 18); S.full = Math.min(180, (S.full || 0) + 36); if (S.stage < 2) S.growth += 12 * GROW.meal; pl.fx.emit(fd.mesh.position, ['#ffe27a', '#ffffff'], 12, 1.5, .12, .6, 1);
       g.toast({ apple: 'Crunch! A juicy apple', bread: 'Warm bread, yum!', roast: 'A tasty roast!', cheese: 'Cheese! Delicious', grapes: 'Sweet grapes', mushroom: 'The glowing mushroom tastes like honey' }[fd.kind] || 'Yum!', 1.6); g.sound && g.sound(660, .1, 'sine', .05); }
     for (const q of pl.pickups) if (!q.taken && Math.hypot(p.x - q.x, p.z - q.z) < q.r + size * .5) {
       if (P.carry.filter(i => !i.quest).length >= 3) { if (!q.full) { g.toast('Your claws are full. Take your treasures to your nest first.', 2.5); q.full = true; } continue; }
@@ -456,14 +399,25 @@ export class Interiors {
         this.breathT = .045; const pw = g.save.power || 'puff', def = POWERS[pw], cp = Math.cos(this.pitch);
         const dir = new THREE.Vector3(fx * cp, Math.sin(this.pitch), fz * cp), m = this.head.clone().addScaledVector(dir, 1.1 * size).add(new THREE.Vector3(0, -.2 * size, 0));
         pl.fx.emit(m, def.color, 2, 1.2, .12 + size * .1, .5, pw === 'water' ? 6 : pw === 'ice' ? 1 : -1.5, dir.multiplyScalar(def.range * 1.3), 1.8);
-        S.food = Math.max(0, S.food - dt * .4);
+        S.food = Math.max(0, S.food - dt * .15);
       }
     }
     pl.fx.update(dt, innerHeight * .866);
     for (const e of pl.def.exits) if (Math.hypot(p.x - e.x, p.z - e.z) < e.r) { this.exit(e.portal); return; }
     for (const a of pl.anim) a(g.T, dt);
+    if (pl.rats) pl.rats.update(this, dt, g.T);
+    if (pl.chest) { const c = pl.chest, near = Math.hypot(p.x - c.x, p.z - c.z) < c.r + size * .7; c.open = lerp(c.open, near ? 1 : 0, 1 - Math.exp(-dt * 5)); c.lid.rotation.x = -1.25 * c.open; }
+    if (ctrl.grabPressed) { const t = this.target(); if (t) t.act(); else g.toast('Nothing to grab here', 1.2); }
     // hunger and growing up go on inside too; growing up waits until you are back outside
     g.player.survival(dt);
+  }
+  // what Grab does in here: catch a rat, open your chest, or curl up in your bed
+  target() {
+    const pl = this.cur, p = this.pos, g = this.g, size = g.P.size; if (!pl) return null;
+    if (pl.rats) { const o = pl.rats.nearest(p, this.yaw, 2 + size * 1.1); if (o) return { label: 'Eat', act: () => { o.alive = false; o.t = 12 + Math.random() * 10; pl.fx.emit(new THREE.Vector3(o.x, .4, o.z), ['#ffffff', '#d9cabb'], 12, 2, .12, .5, 3); g.feed(16, 0, 14, 'Caught a rat!', '#d9cabb'); } }; }
+    if (pl.chest && Math.hypot(p.x - pl.chest.x, p.z - pl.chest.z) < pl.chest.r + size * .7) return { label: 'Open', act: () => g.openChest(() => burrowHoard(pl, g.save.chest || [])) };
+    if (pl.bed && Math.hypot(p.x - pl.bed.x, p.z - pl.bed.z) < pl.bed.r + size * .4) return { label: 'Sleep', act: () => g.sleep('your burrow') };
+    return null;
   }
   // the neck from its middle on (with the head) is tucked away, and the view is from there: you see your chest, legs and wings
   neckBone(D) { return D.B && (D.B.neck_03 || D.B.neck_02); }

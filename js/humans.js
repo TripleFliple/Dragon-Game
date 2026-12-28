@@ -43,7 +43,7 @@ export class Humans {
     const { m, l, q, e, v, sc } = this, L = h.look, meta = peopleParts.meta;
     if (!L._c) L._c = { skin: new THREE.Color(L.skinC), hair: new THREE.Color(L.hairC), eye: new THREE.Color(L.eyeC), main: new THREE.Color(L.main), acc: new THREE.Color(L.acc), pants: new THREE.Color(L.pantsC), boot: new THREE.Color(L.bootC), hat: new THREE.Color(L.hatC), white: new THREE.Color(1, 1, 1) };
     const C = L._c, cam = this.g.cam.position;
-    let x = h.x, y = h.y, z = h.z, yaw = h.yaw, sit = false;
+    let x = h.x, y = h.y, z = h.z, yaw = h.yaw, sit = !!h.sit;
     if (h === this.rider) { const R = this.g.P; const sz = R.size; x = R.pos.x - Math.sin(R.yaw) * .1 * sz; z = R.pos.z - Math.cos(R.yaw) * .1 * sz; y = R.pos.y + 1.05 * sz - .55; yaw = R.yaw; sit = true;
       const seat = this.g.dragon && this.g.dragon.seat; if (seat) { seat.updateWorldMatrix(true, false); const p = seat.getWorldPosition(this.seatPos || (this.seatPos = new THREE.Vector3())); x = p.x; y = p.y - .72; z = p.z; } }
     const lod = Math.hypot(x - cam.x, y - cam.y, z - cam.z) < 38 ? '' : '_lo', k = L.height || 1;
@@ -96,6 +96,7 @@ export class Humans {
     for (const h of this.list) {
       const dc = Math.hypot(h.x - cam.x, h.z - cam.z);
       if (h === this.rider) { draw.push(h); continue; }
+      if (h.boat) { if (dc < 200) draw.push(h); continue; }          // sailors are moved by their boat
       if (dc > 230) continue;
       const dx = P.pos.x - h.x, dz = P.pos.z - h.z, dd = Math.hypot(dx, dz), bond = bonds[h.s.name] || 0;
       h.near = dd;

@@ -6,6 +6,7 @@
 import { TAU, clamp, angLerp } from './core.js';
 import { mergePieces, animalParts, makePeopleMaterial } from './models.js';
 import { PartPool, drawDragonfly, LOOKS } from './friends.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 
 // food: [food, water(unused), grow], colours: coat (main) and markings (accent)
@@ -91,7 +92,7 @@ export class Critters {
   }
   put(sp, mat, o) {
     const p = this.meshes[sp]; if (p.n >= this.n) return; const i = p.n++;
-    p.m.setMatrixAt(i, mat); this.c1.set(o.c); this.c2.set(o.ca);
+    p.m.setMatrixAt(i, mat); if (OUT.obj === o) OUT.part(p.g, mat); this.c1.set(o.c); this.c2.set(o.ca);
     p.g.attributes.iSkin.setXYZ(i, 1, 1, 1); p.g.attributes.iMain.setXYZ(i, this.c1.r, this.c1.g, this.c1.b); p.g.attributes.iAcc.setXYZ(i, this.c2.r, this.c2.g, this.c2.b);
   }
   // one land animal: moves its own way, flees the dragon, and is drawn
@@ -149,7 +150,7 @@ export class Critters {
       b.lift += (b.alt - b.lift) * (1 - Math.exp(-dt * 3));
     }
     b.gy = Math.max(w.heightAt(b.x, b.z), w.waterAt(b.x, b.z)); b.y = b.gy + b.lift + Math.sin(g.T * 3 + b.ph) * .07;
-    drawDragonfly(this.flies, { x: b.x, y: b.y, z: b.z, yaw: b.dir, pitch, roll, k: b.k * 1.05, main: b.c, acc: b.ca, T: g.T, seed: b.ph });
+    OUT.is(b); drawDragonfly(this.flies, { x: b.x, y: b.y, z: b.z, yaw: b.dir, pitch, roll, k: b.k * 1.05, main: b.c, acc: b.ca, T: g.T, seed: b.ph }); OUT.on = false;
   }
   update(dt) {
     const g = this.g, P = g.P, w = g.world;
@@ -178,7 +179,7 @@ export class Critters {
       this.m.compose(this.v.set(f.x, f.y + Math.sin(g.T * 2 + f.x) * .12, f.z), this.q, this.s.set(k, k, k)); this.put('fish', this.m, f);
       if (this.tailMesh) {   // the tail swings the other way from the body
         const tj = animalParts.meta.tailJoint; this.e.set(0, -wag * 2.2, 0); this.q.setFromEuler(this.e); this.l.compose(this.v.set(tj[0], tj[1], tj[2]), this.q, this.s.set(1, 1, 1)); this.l.premultiply(this.m);
-        const p = this.tailMesh; if (p.n < this.n) { const i = p.n++; p.m.setMatrixAt(i, this.l); this.c1.set(f.c); p.g.attributes.iSkin.setXYZ(i, 1, 1, 1); p.g.attributes.iMain.setXYZ(i, this.c1.r, this.c1.g, this.c1.b); p.g.attributes.iAcc.setXYZ(i, 1, 1, 1); }
+        const p = this.tailMesh; if (p.n < this.n) { const i = p.n++; p.m.setMatrixAt(i, this.l); if (OUT.obj === f) OUT.part(p.g, this.l); this.c1.set(f.c); p.g.attributes.iSkin.setXYZ(i, 1, 1, 1); p.g.attributes.iMain.setXYZ(i, this.c1.r, this.c1.g, this.c1.b); p.g.attributes.iAcc.setXYZ(i, 1, 1, 1); }
       }
     }
     const all = Object.values(this.meshes); if (this.tailMesh) all.push(this.tailMesh);
@@ -207,11 +208,10 @@ export class Critters {
     for (const b of this.land) if (b.alive && !b.dizzy && inCone(b.x, b.y + .3, b.z)) { b.dizzy = 4; this.g.hint('daze', 'Your breath made it dizzy. Grab it quickly!', 2.5); }
     for (const f of this.fish) if (f.alive && !f.dizzy && inCone(f.x, f.y, f.z)) f.dizzy = 4;
   }
-  nearest(m, reach) {
-    let best = null, bd = reach;
-    for (const b of this.land) if (b.alive) { const d = Math.hypot(b.x - m.x, b.y + .3 - m.y, b.z - m.z); if (d < bd + .3) { bd = d; best = { type: b.sp, o: b }; } }
-    for (const f of this.fish) if (f.alive) { const d = Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z); if (d < bd + .3) { bd = d; best = { type: f.sp, o: f }; } }
-    return best;
+  // animals the mouth can reach: see(animal, distance)
+  each(m, reach, see) {
+    for (const b of this.land) if (b.alive) { const d = Math.hypot(b.x - m.x, b.y + .3 - m.y, b.z - m.z); if (d < reach + .3) see(b, d); }
+    for (const f of this.fish) if (f.alive) { const d = Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z); if (d < reach + .3) see(f, d); }
   }
   catch(o) { o.alive = false; o.t = 6 + Math.random() * 6; }
 }
@@ -244,7 +244,7 @@ export class Pickups {
       if (!f.alive) { f.t -= dt; if (f.t <= 0) f.alive = true; return; }
       if (n >= 160) return false;
       const s = f.golden ? 1.7 : 1; this.e.set(0, f.golden ? g.T * 2 : 0, 0); this.q.setFromEuler(this.e);
-      this.m.compose(this.v.set(f.x, f.y, f.z), this.q, this.s.set(s, s, s)); this.fruitMesh.setMatrixAt(n, this.m); this.fruitMesh.setColorAt(n++, this.col.set(f.golden ? '#ffd23f' : f.color));
+      this.m.compose(this.v.set(f.x, f.y, f.z), this.q, this.s.set(s, s, s)); if (OUT.obj === f) OUT.part(this.fruitMesh.geometry, this.m); this.fruitMesh.setMatrixAt(n, this.m); this.fruitMesh.setColorAt(n++, this.col.set(f.golden ? '#ffd23f' : f.color));
     });
     this.fruitMesh.count = n; this.fruitMesh.instanceMatrix.needsUpdate = true; this.fruitMesh.instanceColor.needsUpdate = true;
     n = 0;
@@ -253,11 +253,11 @@ export class Pickups {
       if (Math.hypot(t.x - P.pos.x, t.z - P.pos.z) > 220 || n >= 80) continue;
       const big = t.kind === 'quest' || t.kind === 'bag' ? 1.6 : 1;
       this.e.set(0, g.T * 2 + t.x, 0); this.q.setFromEuler(this.e); this.m.compose(this.v.set(t.x, t.y + .35 + Math.sin(g.T * 3 + t.z) * .15, t.z), this.q, this.s.set(big, big * 1.3, big));
-      this.gemMesh.setMatrixAt(n, this.m); this.gemMesh.setColorAt(n++, this.col.set(GC[t.kind] || '#ffffff'));
+      if (OUT.obj && (OUT.obj === t || t.id && OUT.obj.id === t.id && OUT.obj.kind === t.kind)) OUT.part(this.gemMesh.geometry, this.m); this.gemMesh.setMatrixAt(n, this.m); this.gemMesh.setColorAt(n++, this.col.set(GC[t.kind] || '#ffffff'));
       if (Math.random() < dt * 2) g.fx.emit(this.v.set(t.x, t.y + .6, t.z), ['#ffffff', GC[t.kind] || '#fff'], 1, .6, .25, .8, -.5);
     }
     this.gemMesh.count = n; this.gemMesh.instanceMatrix.needsUpdate = true; this.gemMesh.instanceColor.needsUpdate = true;
   }
-  nearestFood(m, reach) { let best = null, bd = reach; this.foodGrid.query(m.x, m.z, reach + 1, f => { if (!f.alive) return; const d = Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z); if (d < bd) { bd = d; best = f; } }); return best; }
-  nearestSparkle(m, reach) { let best = null, bd = reach; for (const t of this.sparkles()) { const d = Math.hypot(t.x - m.x, t.y + .3 - m.y, t.z - m.z); if (d < bd) { bd = d; best = t; } } return best; }
+  eachFood(m, reach, see) { this.foodGrid.query(m.x, m.z, reach + 1, f => { if (!f.alive) return; const d = Math.hypot(f.x - m.x, f.y - m.y, f.z - m.z); if (d < reach) see(f, d); }); }
+  eachSparkle(m, reach, see) { for (const t of this.sparkles()) { const d = Math.hypot(t.x - m.x, t.y + .3 - m.y, t.z - m.z); if (d < reach) see(t, d); } }
 }

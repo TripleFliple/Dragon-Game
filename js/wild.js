@@ -6,6 +6,7 @@ import { TAU, clamp, lerp, angLerp, rng } from './core.js';
 import { abilities, SIZE_K } from './config.js';
 import { makeDragon, disposeDragon, animDragon } from './models.js';
 import { totals } from './player.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 const LAND = ['Bramble', 'Pip', 'Saffron', 'Marigold', 'Rook', 'Clover', 'Juniper', 'Blaze', 'Pebble', 'Willow', 'Storm', 'Honey', 'Onyx', 'Sorrel', 'Fern', 'Rusty', 'Dawn', 'Jasper'];
 const SEA = ['Queen Marina', 'Brine', 'Ripple', 'Pearl', 'Kelpie', 'Tide', 'Anemone'];
@@ -81,10 +82,11 @@ export class WildDragons {
       if (o.roared > 0) { o.roared = Math.max(.01, o.roared - dt); if (o.roared > .02) mode = 'roar'; }
     }
     if (o.rival && close && !g.rivalNear) { g.rivalNear = o; T.x = o.home.x; T.z = o.home.z; }
-    o.R.g.position.set(o.x, o.y, o.z); o.R.g.rotation.set(o.pitch, o.yaw, mode === 'ground' ? 0 : (o.R.bank || 0)); animDragon(o.R, dt, mode, speed, false, o.size);
+    o.R.g.position.set(o.x, o.y, o.z); o.R.g.rotation.set(o.pitch, o.yaw, mode === 'ground' ? 0 : (o.R.bank || 0)); animDragon(o.R, dt, mode, speed, false, o.size); if (OUT.obj === o) OUT.object(o.R.g);
     if (mode === 'roar' && Math.random() < dt * 9) g.fx.emit(o.R.mouth.getWorldPosition(this.v).clone(), ['#ffffff', '#ffe27a'], 1, 2, .4, .5, 0, new THREE.Vector3(Math.sin(o.yaw) * 5, 1, Math.cos(o.yaw) * 5), 2);
   }
-  nearest(pos, r) { let b = null, bd = r; for (const o of this.list) if (o.R && !o.rival && (o.state === 'rest' || o.state === 'swim' || o.state === 'throne' || o.state === 'follow' && o.sp < 2)) { const d = Math.hypot(o.x - pos.x, o.z - pos.z); if (d < bd + o.size * 3 && Math.abs(o.y - pos.y) < 9) { bd = d; b = o; } } return b; }
+  // friendly dragons near enough to talk to
+  each(pos, r, see) { for (const o of this.list) if (o.R && !o.rival && (o.state === 'rest' || o.state === 'swim' || o.state === 'throne' || o.state === 'follow' && o.sp < 2)) { const d = Math.hypot(o.x - pos.x, o.z - pos.z); if (d < r + o.size * 3 && Math.abs(o.y - pos.y) < 9) see(o, d); } }
   secret(o) {        // the nearest wonder this player has not visited yet
     const g = this.g, w = g.world, P = g.P, seen = g.save.visited || (g.save.visited = []), L = []; const add = (id, x, z, y, t) => { if (!seen.includes(id)) L.push({ id, x, z, y, t, d: Math.hypot(x - P.pos.x, z - P.pos.z) }); };
     for (const G of g.unicorns.glades) if (!g.unicorns.known(G)) add('u' + G.i, G.x, G.z, w.heightAt(G.x, G.z) + 3, 'Unicorns graze in a quiet glade over that way.'); g.interiors.portals.forEach((p, i) => { if (p.id === 'cave') add('c' + p.seed, p.x, p.z, p.y + 2, 'There is a secret cave with treasure at the very back.'); }); const C = w.sites.seaCity; if (C) add('city', C.x, C.z, C.y + 12, 'Deep under the sea lies a shining city of dragons. You need slick skin to breathe down there.');

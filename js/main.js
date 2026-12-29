@@ -22,6 +22,7 @@ import { Rivals, Contest, CONTEST_INFO, canChallenge } from './rivals.js';
 import { Player, P, S, partOf } from './player.js';
 import { ctrl, keys, initInput } from './input.js';
 import { UI } from './ui.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE, V3 = THREE.Vector3;
 const $ = id => document.getElementById(id);
 
@@ -95,6 +96,7 @@ async function buildWorld(seed) {
     }
   }
   game.world = world;
+  OUT.detach(); game.target = null;
   if (scene) scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   scene = new THREE.Scene(); game.scene = scene;
   scene.fog = new THREE.Fog('#d6f1ff', Q.fog * .12, Q.fog * 1.1); scene.background = new THREE.Color('#d6f1ff');
@@ -315,20 +317,27 @@ game.findTarget = () => {
   const w = game.world, m = game.player.mouthPos(), reach = 1.7 + P.size * 1.8;
   if (game.contest && game.contest.kind === 'roar') return null;
   const bt = !game.contest && boats.target(); if (bt) return bt;
-  const rv = game.rivalNear; if (rv && !game.contest && Math.hypot(rv.x - P.pos.x, rv.z - P.pos.z) < 16) return { label: 'Challenge', act: () => rv.wild ? wild.challenge(rv, startContest) : openChallenge(rv) };
-  const f = pickups.nearestFood(m, reach); if (f) return { label: 'Eat', act: () => eatFood(f) };
-  const c = critters.nearest(m, reach); if (c) return { label: 'Eat', act: () => eatCritter(c) };
-  const sp = pickups.nearestSparkle(m, reach + .6); if (sp) return { label: 'Pick up', act: () => pickUp(sp) };
-  const nn = save.nest; if (!game.contest && P.mode !== 'air' && Math.hypot(P.pos.x - nn.x, P.pos.z - nn.z) < 3 + P.size && Math.abs(P.pos.y - nn.y) < 4) return { label: 'Sleep', act: () => game.sleep('your nest') };
-  const wd = !game.contest && wild.nearest(P.pos, 4 + P.size * 2.6); if (wd) return { label: 'Talk', act: () => wild.talk(wd) };
-  const un = !game.contest && unicorns.nearest(P.pos, 4 + P.size * 1.6); if (un) return { label: 'Say hello', act: () => unicorns.greet(un) };
-  const pt = !game.contest && pets.nearest(P.pos, 2.2 + P.size * 1.9, false); if (pt) return { label: 'Pet', act: () => pets.befriend(pt) };
-  const h = humans.nearest(P.pos, 2.6 + P.size * 2); if (h && !game.contest) return { label: 'Talk', act: () => talkTo(h) };
+  // Everything in reach is a candidate; the one the dragon points at wins, nearer ones first when two are about in line.
+  // Angles are seen from just behind the hips, so something under the chin or beside the head still counts as ahead.
+  const sn = Math.sin(P.yaw), cs = Math.cos(P.yaw), ox = P.pos.x - sn * P.size * .8, oz = P.pos.z - cs * P.size * .8, ahead = [null, 1e9], beside = [null, 1e9], myPet = [null, 1e9];
+  const look = (label, reach, act, mine) => (o, d) => {
+    const dx = o.x - ox, dz = o.z - oz, a = Math.abs(Math.atan2(dx * cs - dz * sn, dx * sn + dz * cs)), k = a / .35 + .4 * d / reach - (o === aimed || o.id && aimed && o.id === aimed.id ? .12 : 0);   // sticks a little, so the line does not flicker between two
+    const best = a < 1 ? ahead : mine ? myPet : beside; if (k < best[1]) { best[0] = { label, o, act: () => act(o) }; best[1] = k; }
+  };
+  const aimed = game.target && game.target.o;
+  pickups.eachFood(m, reach, look('Eat', reach, eatFood)); critters.each(m, reach, look('Eat', reach, eatCritter)); pickups.eachSparkle(m, reach + .6, look('Pick up', reach, pickUp));
+  if (!game.contest) {
+    const rv = game.rivalNear, rd = rv ? Math.hypot(rv.x - P.pos.x, rv.z - P.pos.z) : 99; if (rd < 16) look('Challenge', 16, () => rv.wild ? wild.challenge(rv, startContest) : openChallenge(rv))(rv, rd);
+    let r; wild.each(P.pos, r = 4 + P.size * 2.6, look('Talk', r, o => wild.talk(o))); unicorns.each(P.pos, r = 4 + P.size * 1.6, look('Say hello', r, o => unicorns.greet(o)));
+    pets.each(P.pos, r = 2.2 + P.size * 1.9, false, look('Pet', r, o => pets.befriend(o))); humans.each(P.pos, r = 2.6 + P.size * 2, look('Talk', r, talkTo));
+    if (P.mode === 'ground') pets.each(P.pos, r = 2.4 + P.size * 1.9, true, look('Pet', r, o => pets.menu(o), true));
+  }
+  if (ahead[0]) return ahead[0];
+  const nn = save.nest; if (!game.contest && P.mode !== 'air' && Math.hypot(P.pos.x - nn.x, P.pos.z - nn.z) < 3 + P.size && Math.abs(P.pos.y - nn.y) < 4) return { label: 'Sleep', o: nestGroup, act: () => game.sleep('your nest') };
+  if (beside[0]) return beside[0];
   for (const sh of game.shelters) if (Math.hypot(sh.x - P.pos.x, sh.z - P.pos.z) < sh.r) return { label: 'Rest', act: () => rest(sh) };
-  const wl = w.waterAt(P.pos.x, P.pos.z);
   if (P.mode !== 'climb') { let best = null; w.treeGrid.query(P.pos.x, P.pos.z, 6, t => { if (!t.climb) return; const d = Math.hypot(P.pos.x - t.x, P.pos.z - t.z); if (d < t.tr + P.size * .5 + .9 && P.pos.y < t.top - .5) best = t; }); if (best) return { label: 'Climb', act: () => game.player.startClimb(best) }; }
-  const mp = P.mode === 'ground' && pets.nearest(P.pos, 2.4 + P.size * 1.9, true); if (mp) return { label: 'Pet', act: () => pets.menu(mp) };
-  return null;
+  return myPet[0];
 };
 function feed(food, water, grow, msg, color) {
   S.food = Math.min(100, S.food + food); S.full = Math.min(180, (S.full || 0) + food * 2); S.water = Math.min(100, S.water + water);
@@ -337,7 +346,7 @@ function feed(food, water, grow, msg, color) {
 }
 game.feed = feed;
 function eatFood(f) { f.alive = false; f.t = f.golden ? 120 : 60; if (f.golden) feed(40, 10, 50, 'Golden fruit!', '#ffd23f'); else feed(25, 4, 22, 'Yum, fruit', [f.color, '#fff3a0']); }
-function eatCritter(c) { critters.catch(c.o); const S = SPECIES[c.type] || SPECIES.rabbit; feed(S.food[0], S.food[1], S.food[2], `Caught a ${S.name}!`, S.fx); questCatch(c.type); if (game.contest) game.contest.caught(); }
+function eatCritter(c) { critters.catch(c); const S = SPECIES[c.sp] || SPECIES.rabbit; feed(S.food[0], S.food[1], S.food[2], `Caught a ${S.name}!`, S.fx); questCatch(c.sp); if (game.contest) game.contest.caught(); }
 function atWater() {
   const w = game.world, wl = w.waterAt(P.pos.x, P.pos.z);
   if (P.mode === 'swim' || (w.heightAt(P.pos.x, P.pos.z) < wl - .1 && P.pos.y - wl < 2.5)) return true;
@@ -541,7 +550,8 @@ function stepGame(dt) {
     game.player.update(dt);
     bTimer -= dt; if (bTimer <= 0) { bTimer = .3; const nb = w.biomeAt(P.pos.x, P.pos.z); if (nb !== game.curBiome) { game.curBiome = nb; const c = game.player.comfort(P.mode === 'swim' ? 'ocean' : nb); if (c === 'harsh') ui.toast(`Not comfy for your ${partOf(save.design, 'cover').name.toLowerCase()}. You'll get hungry faster here.`, 3.2); } }
     game.player.survival(dt);
-    if (ctrl.grabPressed && !game.paused) { const t = game.findTarget(); if (t) t.act(); else ui.toast('Nothing to grab here', 1.2); }
+    if (ctrl.grabPressed && !game.paused) { const t = game.target || game.findTarget(); if (t) t.act(); else ui.toast('Nothing to grab here', 1.2); }   // exactly what has the line around it
+    game.target = game.phase === 'game' && !game.inside ? game.findTarget() : null;
     DR.breathing = !!(ctrl.tBreath || keys.KeyF); if (DR.breathing) game.player.breath(dt);
     const hs = Math.hypot(P.vel.x, P.vel.z);
     const diving = DR.rig && P.mode === 'air' && game.A.canGlide && (P.diving && P.vel.y < -2 || P.vel.y < -9 && P.vel.y < -hs * .3 && (!ctrl.jumpHeld || ctrl.tjs.y < -.3 || keys.ArrowDown)); // falling steeply: a nosedive
@@ -574,8 +584,9 @@ function stepGame(dt) {
     checkRide();
     if (game.tip && Math.hypot(game.tip.x - P.pos.x, game.tip.z - P.pos.z) < 26) { save.visited = [...new Set([...(save.visited || []), game.tip.id])]; game.tip = null; ui.toast('You found the secret place!', 2.5); game.sound(784, .25); }
     if (game.interiors && !game.rideHuman) game.interiors.check(P, dt);
-  } else { S.deadT += dt; DR.g.scale.setScalar(Math.max(.001, P.size * (1 - S.deadT / 1.4))); if (S.deadT > 1.4) DR.g.visible = false; }
+  } else { game.target = null; S.deadT += dt; DR.g.scale.setScalar(Math.max(.001, P.size * (1 - S.deadT / 1.4))); if (S.deadT > 1.4) DR.g.visible = false; }
   if (!S.dead) DR.g.visible = true;
+  OUT.begin(scene, game.target && game.target.o); if (OUT.obj === nestGroup) OUT.object(nestGroup);
   if (game.contest) game.contest.update(dt);
   terrain.update(cam.position);
   if (game.grass) game.grass.update(P.pos, game.paused ? 0 : dt);
@@ -621,7 +632,7 @@ function frame(now) {
     cFx.update(dt, pxScale); renderer.render(cScene, cam);
   } else if (game.phase === 'game') {
     let storm = 0;
-    if (game.inside) {   // inside a building or a tunnel: first person, only that place is drawn
+    if (game.inside) { game.target = null;   // inside a building or a tunnel: first person, only that place is drawn
       if (!game.paused) game.inside.update(dt, ctrl, keys);
       if (game.inside) { game.inside.render(renderer, cam); ui.update(dt); input.endFrame(); return; }
     }

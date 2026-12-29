@@ -4,6 +4,7 @@
 import { TAU, clamp, lerp, rng, makeNoise } from './core.js';
 import { mergePieces, propModels, variantsOf } from './models.js';
 import { PartPool, drawRat, drawPet, LOOKS } from './friends.js';
+import { OUT } from './outline.js';
 import { add, lam, halo, cluster, crystal, sparkles, pickupGlow, torch, solid, waterTex } from './interior.js';
 const THREE = window.THREE;
 const C3 = h => new THREE.Color(h);
@@ -269,9 +270,10 @@ export class Rats {
       if (near) { o.run += dt; if (o.run > 2.6) { o.tired = 2.2; o.run = 0; } sp = 5.4; const w = Math.atan2(dx, dz); o.dir += clamp(((w - o.dir + Math.PI) % TAU + TAU) % TAU - Math.PI, -dt * 9, dt * 9); }
       else { if (o.t <= 0) { o.go = Math.random() < .6; o.t = o.go ? .8 + Math.random() * 1.6 : 1 + Math.random() * 3; if (o.go) o.dir += (Math.random() - .5) * 2.4; } sp = o.go ? 2.1 : 0; }
       if (sp) { const nx = o.x + Math.sin(o.dir) * sp * dt, nz = o.z + Math.cos(o.dir) * sp * dt; if (this.ok(it, nx, nz)) { o.x = nx; o.z = nz; } else if (this.ok(it, o.x, nz)) o.z = nz; else o.dir += Math.PI * (.6 + Math.random() * .6); o.walk += dt * sp * 6; }
-      o.y = Math.max(0, it.floor(o.x, o.z, 1) || 0); drawRat(pool, { x: o.x, y: o.y + (sp ? Math.abs(Math.sin(o.walk)) * .05 : 0), z: o.z, yaw: o.dir, pitch: sp ? Math.sin(o.walk) * .05 : (Math.sin(T * .7 + o.seed) > .6 ? -.25 : 0), k: o.k, main: o.L[0], acc: o.L[1], walk: o.walk, T, seed: o.seed });
+      o.y = Math.max(0, it.floor(o.x, o.z, 1) || 0); OUT.is(o); drawRat(pool, { x: o.x, y: o.y + (sp ? Math.abs(Math.sin(o.walk)) * .05 : 0), z: o.z, yaw: o.dir, pitch: sp ? Math.sin(o.walk) * .05 : (Math.sin(T * .7 + o.seed) > .6 ? -.25 : 0), k: o.k, main: o.L[0], acc: o.L[1], walk: o.walk, T, seed: o.seed }); OUT.on = false;
     }
     pool.end();
   }
-  nearest(p, yaw, r) { let best = null, bd = r; for (const o of this.list) if (o.alive) { const d = Math.hypot(o.x - p.x - Math.sin(yaw) * r * .35, o.z - p.z - Math.cos(yaw) * r * .35); if (d < bd) { bd = d; best = o; } } return best; }
+  // the rat in reach that you are looking at
+  nearest(p, yaw, r) { let best = null, bk = 1e9; const sn = Math.sin(yaw), cs = Math.cos(yaw); for (const o of this.list) if (o.alive) { const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz), a = Math.abs(Math.atan2(dx * cs - dz * sn, dx * sn + dz * cs)), k = a / .35 + .4 * d / r - (o === OUT.obj ? .12 : 0); if (d < r * (a < 1 ? 1.35 : .7) && k < bk) { bk = k; best = o; } } return best; }
 }

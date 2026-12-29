@@ -4,6 +4,7 @@
 
 import { TAU, clamp, lerp, angLerp, rng } from './core.js';
 import { PartPool, drawPet, drawUnicorn, LOOKS, PET_NAMES } from './friends.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 const MAX = 3, HEARTS = ['#ff6f9f', '#ffb3cc', '#ffffff'];
 const flat = (g, x, z) => Math.max(g.world.heightAt(x, z), g.world.waterAt(x, z));
@@ -63,8 +64,8 @@ export class Pets {
       { label: `Let ${p.name} go home`, fn: () => { bye(); this.release(p); } },
       { label: 'Not now', fn: bye }]);
   }
-  // the nearest pet in reach; of several, the one the dragon is facing
-  nearest(pos, r, mine) { let best = null, bd = 1e9; const yaw = this.g.P.yaw; for (const p of this.list) { if (!!p.mine !== mine || p.state === 'ride' || p.state === 'up') continue; const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz), k = d * 1.5 - .5 * (dx * Math.sin(yaw) + dz * Math.cos(yaw)); if (d < r && k < bd && Math.abs(p.y - pos.y) < 4) { bd = k; best = p; } } return best; }
+  // the pets in reach (mine: the ones that follow you)
+  each(pos, r, mine, see) { for (const p of this.list) { if (!!p.mine !== mine || p.state === 'ride' || p.state === 'up') continue; const d = Math.hypot(p.x - pos.x, p.z - pos.z); if (d < r && Math.abs(p.y - pos.y) < 4) see(p, d); } }
   goTo(p, tx, tz, sp, dt, stop = .5) {      // trot towards a point, round trees and out of water
     const w = this.g.world, dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz); if (d < stop) { p.pace = lerp(p.pace, 0, 1 - Math.exp(-dt * 8)); return true; }
     p.yaw = angLerp(p.yaw, Math.atan2(dx, dz), 1 - Math.exp(-dt * 9)); sp = Math.min(sp, d * 3);
@@ -117,7 +118,7 @@ export class Pets {
         else if (p.state === 'walk') { p.t -= dt; if (this.goTo(p, p.tx, p.tz, p.sp, dt) || p.t < 0) { p.state = 'idle'; p.t = 3 + Math.random() * 8; p.wantSit = Math.random() < .6; } }
         p.y = flat(g, p.x, p.z); if (p.kind === 'cat' && dc > 110) continue;
       }
-      Object.assign(o, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, walk: p.walk, pace: p.pace, sit: p.sit, lookY: p.sit > .5 ? Math.sin(T * .6 + p.seed) * .5 : 0, tilt: p.love > 0 ? Math.sin(T * 5) * .18 : 0 }); drawPet(pool, o);
+      Object.assign(o, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, walk: p.walk, pace: p.pace, sit: p.sit, lookY: p.sit > .5 ? Math.sin(T * .6 + p.seed) * .5 : 0, tilt: p.love > 0 ? Math.sin(T * 5) * .18 : 0 }); OUT.is(p); drawPet(pool, o); OUT.on = false;
       if (p.love > 0 && Math.random() < dt * 5) g.fx.emit(this.v.set(p.x, p.y + .9, p.z), HEARTS, 1, .8, .2, 1, -1);
     }
     this.bubble.count = bn; if (bn) this.bubble.instanceMatrix.needsUpdate = true;
@@ -139,7 +140,7 @@ export class Unicorns {
     }
   }
   known(G) { return (this.g.save.unicorns || []).includes(G.i); }
-  nearest(pos, r) { let best = null, bd = r; for (const G of this.glades) for (const u of G.herd) { if (u.y === 0 || u.state === 'flee') continue; const d = Math.hypot(u.x - pos.x, u.z - pos.z); if (d < bd && Math.abs(u.y - pos.y) < 5) { bd = d; best = u; } } return best && (this.known(best.G) || best.G.trust >= .6) ? best : null; }
+  each(pos, r, see) { for (const G of this.glades) { if (!this.known(G) && G.trust < .6) continue; for (const u of G.herd) { if (u.y === 0 || u.state === 'flee') continue; const d = Math.hypot(u.x - pos.x, u.z - pos.z); if (d < r && Math.abs(u.y - pos.y) < 5) see(u, d); } } }
   greet(u) {
     const g = this.g, S = g.S, first = !this.known(u.G);
     if (first) { g.save.unicorns = [...(g.save.unicorns || []), u.G.i]; g.saveNow(); }
@@ -174,7 +175,7 @@ export class Unicorns {
         u.y = w.heightAt(u.x, u.z); u.walk += dt * (u.sp > 6 ? 9.5 : u.sp * 2.6); u.pace = clamp(u.sp / 14, 0, 1); u.graze = lerp(u.graze, graze, 1 - Math.exp(-dt * 2));
         const rel = look ? clamp(((Math.atan2(dx, dz) - u.yaw + Math.PI) % TAU + TAU) % TAU - Math.PI, -.8, .8) : 0; u.lookY = lerp(u.lookY, rel, 1 - Math.exp(-dt * 3));
         const e = 1.1, pitch = -Math.atan2(w.heightAt(u.x + Math.sin(u.yaw) * e, u.z + Math.cos(u.yaw) * e) - w.heightAt(u.x - Math.sin(u.yaw) * e, u.z - Math.cos(u.yaw) * e), 2 * e), L = LOOKS.unicorn[u.look];
-        drawUnicorn(pool, { x: u.x, y: u.y, z: u.z, yaw: u.yaw, pitch: clamp(pitch, -.5, .5), k: u.k * 1.12, main: L[0], acc: L[1], walk: u.walk, pace: u.pace, graze: u.graze * 1, rear: Math.sin(clamp(u.rear / 1.6, 0, 1) * Math.PI), lookY: u.lookY, T, seed: u.seed });
+        OUT.is(u); drawUnicorn(pool, { x: u.x, y: u.y, z: u.z, yaw: u.yaw, pitch: clamp(pitch, -.5, .5), k: u.k * 1.12, main: L[0], acc: L[1], walk: u.walk, pace: u.pace, graze: u.graze * 1, rear: Math.sin(clamp(u.rear / 1.6, 0, 1) * Math.PI), lookY: u.lookY, T, seed: u.seed }); OUT.on = false;
         if (Math.random() < dt * .8) g.fx.emit(this.v.set(u.x + (Math.random() - .5) * 2, u.y + .5 + Math.random() * 2, u.z + (Math.random() - .5) * 2), ['#fff3b0', '#ffffff', '#ffd6f5'], 1, .3, .16, 1.6, -.2);
       }
     }

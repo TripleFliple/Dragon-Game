@@ -268,7 +268,7 @@ export class UI {
     this.hereT -= .1; $('here').classList.toggle('show', this.hereT > 0); $('info').style.display = c ? 'none' : '';
     $('alt').textContent = P.mode === 'air' && A.canFly ? `↑ ${Math.round(P.pos.y)}` : '';
     $('quest').textContent = g.questLine();
-    const gt = P.mode === 'climb' ? null : g.findTarget(), gb = $('bGrab');
+    const gt = g.inside ? g.inside.aim : g.target, gb = $('bGrab');
     gb.textContent = gt ? gt.label : 'Grab'; gb.classList.toggle('ready', !!gt);
     { const jl = P.mode === 'swim' ? 'Swim' : P.mode === 'air' && A.canFly ? 'Fly' : 'Jump', js = $('bJump').firstElementChild; if (js.textContent !== jl) js.textContent = jl; }
     $('bPower').style.display = (g.save.powers || []).length > 1 ? '' : 'none';

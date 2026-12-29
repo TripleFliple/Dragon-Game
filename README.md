@@ -57,6 +57,7 @@ One realistic dragon with every part from the hatching screen (wings, legs, tail
 | `js/terrain.js` | Terrain chunks with 3 detail levels, water, instanced trees per chunk |
 | `js/settlements.js` | Builds towns as merged meshes plus colliders and residents |
 | `js/models.js` | **Model slots**: placeholder dragon, trees, humans; glTF loader + rig contract |
+| `js/outline.js` | The thin white line around what Grab will use (`game.findTarget` in `main.js` picks it: whatever the dragon points at) |
 | `js/player.js` | Dragon movement, survival, growth, breath, death |
 | `js/islands.js` | Floating islands: solid in the exact shape of their models |
 | `js/humans.js` | Human behaviour, instanced rendering, job generator |
@@ -89,7 +90,8 @@ textures, not meshopt or WebP).
 
 Pictures in the Dragon Game\Drawings folder become models when Make 3D Models.cmd (next to it) is run
 (C:\3d-pipeline\generators\drawings_to_game.ps1). It writes models/drawings/*.glb and
-models/drawings/list.json; loadAssets() reads the list. Drawings named 	ree..., ock... or house...
+models/drawings/list.json; loadAssets() reads the list. Drawings named 	ree..., 
+ock... or house...
 replace those props; the rest stand in a slowly turning ring around the nest with name tags.
 
 ## Performance notes

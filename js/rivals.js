@@ -5,6 +5,7 @@ import { TAU, clamp, lerp, angLerp, rng } from './core.js';
 import { TERRITORY, abilities, SIZE_K } from './config.js';
 import { makeDragon, disposeDragon, animDragon } from './models.js';
 import { totals } from './player.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 
 const DESIGNS = {
@@ -49,7 +50,7 @@ export class Rivals {
         rv.startle = Math.max(0, (rv.startle || 0) - dt);
       }
       rv.R.g.position.set(rv.x, rv.y, rv.z); rv.R.g.rotation.set(0, rv.yaw, 0);
-      animDragon(rv.R, dt, mode, speed, false, 1.35);
+      animDragon(rv.R, dt, mode, speed, false, 1.35); if (OUT.obj === rv) OUT.object(rv.R.g);
       if (mode === 'roar' && Math.random() < dt * 8) g.fx.emit(rv.R.mouth.getWorldPosition(new THREE.Vector3()), ['#ffffff', '#ffe27a'], 1, 2, .4, .5, 0, new THREE.Vector3(Math.sin(rv.yaw) * 5, 1, Math.cos(rv.yaw) * 5), 2);
     }
   }

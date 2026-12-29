@@ -3,6 +3,7 @@
 // pets.js (cats, dogs, unicorns), critters.js (dragonflies) and interior.js (rats).
 
 import { friendParts, makePeopleMaterial } from './models.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 
 // One instanced mesh per part, filled again every frame.
@@ -25,6 +26,7 @@ export class PartPool {
   begin() { for (const k in this.pm) this.pm[k].n = 0; }
   put(name, mat, main, acc) {
     const p = this.part(name); if (p.n >= this.cap) return; const i = p.n++, a = p.g.attributes;
+    if (OUT.on) OUT.part(p.g, mat);
     p.m.setMatrixAt(i, mat); a.iSkin.setXYZ(i, 1, 1, 1); a.iMain.setXYZ(i, main.r, main.g, main.b); a.iAcc.setXYZ(i, acc.r, acc.g, acc.b);
   }
   end() { for (const k in this.pm) { const p = this.pm[k]; p.m.count = p.n; if (!p.n) continue; const a = p.g.attributes; p.m.instanceMatrix.needsUpdate = a.iMain.needsUpdate = a.iAcc.needsUpdate = a.iSkin.needsUpdate = true; } }

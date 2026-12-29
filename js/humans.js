@@ -6,6 +6,7 @@
 import { TAU, clamp, angLerp, rng } from './core.js';
 import { makeHumanGeometries, peopleParts, makePeopleMaterial } from './models.js';
 import { SPECIES, speciesAt } from './critters.js';
+import { OUT } from './outline.js';
 const THREE = window.THREE;
 
 export class Humans {
@@ -36,7 +37,7 @@ export class Humans {
   putPart(name, mat, skin, main, acc) {
     const p = this.partMesh(name); if (p.n >= this.cap) return;
     const i = p.n++, g = p.g;
-    p.m.setMatrixAt(i, mat);
+    p.m.setMatrixAt(i, mat); if (OUT.on) OUT.part(g, mat);
     g.attributes.iSkin.setXYZ(i, skin.r, skin.g, skin.b); g.attributes.iMain.setXYZ(i, main.r, main.g, main.b); g.attributes.iAcc.setXYZ(i, acc.r, acc.g, acc.b);
   }
   writeFancy(h) {
@@ -128,11 +129,13 @@ export class Humans {
     draw.sort((a, b) => (a.near || 0) - (b.near || 0));
     if (this.fancy) {
       for (const k in this.pm) this.pm[k].n = 0;
-      for (const h of draw) { if (n >= this.max) break; this.writeFancy(h); n++; }
+      for (const h of draw) { if (n >= this.max) break; OUT.is(h); this.writeFancy(h); n++; }
+      OUT.on = false;
       for (const k in this.pm) { const p = this.pm[k]; p.m.count = p.n; if (p.n) { p.m.instanceMatrix.needsUpdate = true; const a = p.g.attributes; a.iSkin.needsUpdate = a.iMain.needsUpdate = a.iAcc.needsUpdate = true; } }
       return;
     }
-    for (const h of draw) { if (n >= this.max) break; this.writeInstance(n++, h); }
+    for (const h of draw) { if (n >= this.max) break; OUT.is(h); this.writeInstance(n++, h); }
+    OUT.on = false;
     for (const k in this.parts) { const m = this.parts[k]; m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   writeInstance(i, h) {
@@ -141,7 +144,7 @@ export class Humans {
     if (h === this.rider) { const R = this.g.P; const sz = R.size; x = R.pos.x - Math.sin(R.yaw) * .1 * sz; z = R.pos.z - Math.cos(R.yaw) * .1 * sz; y = R.pos.y + 1.05 * sz - .55; yaw = R.yaw; sit = true;
       const seat = this.g.dragon && this.g.dragon.seat; if (seat) { seat.updateWorldMatrix(true, false); const p = seat.getWorldPosition(this.seatPos || (this.seatPos = new THREE.Vector3())); x = p.x; y = p.y - .60; z = p.z; } }
     e.set(0, yaw, 0); q.setFromEuler(e); m.compose(v.set(x, y, z), q, sc.set(kid, kid, kid));
-    const set = (mesh, mat, col) => { mesh.setMatrixAt(i, mat); mesh.setColorAt(i, c.set(col)); };
+    const set = (mesh, mat, col) => { mesh.setMatrixAt(i, mat); mesh.setColorAt(i, c.set(col)); if (OUT.on) OUT.part(mesh.geometry, mat); };
     set(P.body, m, h.look.shirt); set(P.head, m, h.look.skin); set(P.hair, m, h.look.hair);
     const sw = Math.sin(h.walk) * .6;
     for (const [mesh, side, leg] of [[P.legL, -1, true], [P.legR, 1, true], [P.armL, -1, false], [P.armR, 1, false]]) {
@@ -153,7 +156,8 @@ export class Humans {
       set(mesh, l.premultiply(m), leg ? h.look.pants : h.look.shirt);
     }
   }
-  nearest(pos, r) { let best = null, bd = r; for (const h of this.list) { if (h === this.rider) continue; const d = Math.hypot(h.x - pos.x, h.z - pos.z); if (d < bd && Math.abs(h.y - pos.y) < 4) { bd = d; best = h; } } return best; }
+  // everyone in reach: see(person, distance)
+  each(pos, r, see) { for (const h of this.list) { if (h === this.rider) continue; const d = Math.hypot(h.x - pos.x, h.z - pos.z); if (d < r && Math.abs(h.y - pos.y) < 4) see(h, d); } }
 }
 
 // ---------- jobs ----------

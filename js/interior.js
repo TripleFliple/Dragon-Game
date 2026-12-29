@@ -10,6 +10,7 @@
 import { TAU, clamp, lerp, rng } from './core.js';
 import { POWERS, SIZE_K, GROW } from './config.js';
 import { Particles } from './fx.js';
+import { OUT } from './outline.js';
 import { caveDef, caveDecor, rockShell, burrowDef, burrowDecor, burrowHoard, Rats } from './caves.js';
 const THREE = window.THREE;
 
@@ -405,17 +406,18 @@ export class Interiors {
     pl.fx.update(dt, innerHeight * .866);
     for (const e of pl.def.exits) if (Math.hypot(p.x - e.x, p.z - e.z) < e.r) { this.exit(e.portal); return; }
     for (const a of pl.anim) a(g.T, dt);
+    this.aim = this.target(); OUT.begin(pl.scene, this.aim && this.aim.o); if (pl.chest && OUT.obj === pl.chest) OUT.object(pl.chest.g);
     if (pl.rats) pl.rats.update(this, dt, g.T);
     if (pl.chest) { const c = pl.chest, near = Math.hypot(p.x - c.x, p.z - c.z) < c.r + size * .7; c.open = lerp(c.open, near ? 1 : 0, 1 - Math.exp(-dt * 5)); c.lid.rotation.x = -1.25 * c.open; }
-    if (ctrl.grabPressed) { const t = this.target(); if (t) t.act(); else g.toast('Nothing to grab here', 1.2); }
+    if (ctrl.grabPressed) { const t = this.aim; if (t) t.act(); else g.toast('Nothing to grab here', 1.2); }
     // hunger and growing up go on inside too; growing up waits until you are back outside
     g.player.survival(dt);
   }
   // what Grab does in here: catch a rat, open your chest, or curl up in your bed
   target() {
     const pl = this.cur, p = this.pos, g = this.g, size = g.P.size; if (!pl) return null;
-    if (pl.rats) { const o = pl.rats.nearest(p, this.yaw, 2 + size * 1.1); if (o) return { label: 'Eat', act: () => { o.alive = false; o.t = 12 + Math.random() * 10; pl.fx.emit(new THREE.Vector3(o.x, .4, o.z), ['#ffffff', '#d9cabb'], 12, 2, .12, .5, 3); g.feed(16, 0, 14, 'Caught a rat!', '#d9cabb'); } }; }
-    if (pl.chest && Math.hypot(p.x - pl.chest.x, p.z - pl.chest.z) < pl.chest.r + size * .7) return { label: 'Open', act: () => g.openChest(() => burrowHoard(pl, g.save.chest || [])) };
+    if (pl.rats) { const o = pl.rats.nearest(p, this.yaw, 2 + size * 1.1); if (o) return { label: 'Eat', o, act: () => { o.alive = false; o.t = 12 + Math.random() * 10; pl.fx.emit(new THREE.Vector3(o.x, .4, o.z), ['#ffffff', '#d9cabb'], 12, 2, .12, .5, 3); g.feed(16, 0, 14, 'Caught a rat!', '#d9cabb'); } }; }
+    if (pl.chest && Math.hypot(p.x - pl.chest.x, p.z - pl.chest.z) < pl.chest.r + size * .7) return { label: 'Open', o: pl.chest, act: () => g.openChest(() => burrowHoard(pl, g.save.chest || [])) };
     if (pl.bed && Math.hypot(p.x - pl.bed.x, p.z - pl.bed.z) < pl.bed.r + size * .4) return { label: 'Sleep', act: () => g.sleep('your burrow') };
     return null;
   }

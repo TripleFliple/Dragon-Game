@@ -354,10 +354,14 @@ function pickUp(sp) {
   game.sound(880, .15, 'triangle', .06); fx.emit(new V3(sp.x, sp.y + .5, sp.z), ['#ffffff', '#ffd23f'], 14, 3, .3, .7); saveNow();
 }
 // put something down (tapping its picture on the panel): it lies sparkling on the ground below until it is picked up again
+game.canPutDown = () => {
+  if (game.phase !== 'game' || S.dead) return false;
+  if (game.inside) { ui.toast('Go outside first, then you can put it down.', 2.2); return false; }
+  if (P.onBoat) { ui.toast('Not on the boat! It could roll into the sea. Put it down on land.', 2.6); return false; }
+  return true;
+};
 game.putDown = item => {
-  if (!item || game.phase !== 'game' || S.dead) return;
-  if (game.inside) return ui.toast('Go outside first, then you can put it down.', 2.2);
-  if (P.onBoat) return ui.toast('Not on the boat! It could roll into the sea. Put it down on land.', 2.6);
+  if (!item || !game.canPutDown()) return;
   const w = game.world, a = P.yaw + (Math.random() - .5), d = P.mode === 'ground' ? .8 + P.size * .9 : 0; let x = P.pos.x + Math.sin(a) * d, z = P.pos.z + Math.cos(a) * d;
   const under = (px, pz) => { const q = new V3(px, P.pos.y + .3, pz); const f = collide(game.colliders, q, .1, .5); return Math.max(game.player.groundAt(px, P.pos.y + .3, pz), Math.hypot(q.x - px, q.z - pz) < .01 ? f : -1e9); };
   let y = under(x, z); if (P.mode === 'ground' && P.pos.y - y > 2) { x = P.pos.x; z = P.pos.z; y = under(x, z); }      // not over the edge of an island

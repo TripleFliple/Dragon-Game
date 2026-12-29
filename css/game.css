@@ -114,6 +114,10 @@ body.swapped #bBreath{right:auto;left:24px}
 #powers{position:absolute;right:calc(12px + env(safe-area-inset-right));bottom:calc(220px + env(safe-area-inset-bottom));display:none;flex-direction:column;gap:6px;pointer-events:auto}
 #powers button{min-height:44px;padding:4px 14px;border-radius:14px;background:#fffaf0;font-weight:700;text-align:left}
 #powers button.on{background:var(--acc);color:#fff}
+#ovLet .card{width:min(86vw,300px);padding:14px 16px 16px}
+#ovLet h2{font-size:21px;margin:4px 0 12px}
+#ovLet .row{grid-template-columns:1fr 1fr}
+#letPic{width:84px;height:84px;margin:0 auto}#letPic svg{display:block;width:100%;height:100%}
 .card.wide{width:min(94vw,560px)}
 #bigMap{width:100%;height:auto;aspect-ratio:1;border-radius:14px;background:#3db5e6;touch-action:none}
 #mapBox{position:relative;width:min(100%,max(240px,calc(100vh - 230px)));margin:0 auto}

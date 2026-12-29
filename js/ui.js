@@ -40,9 +40,13 @@ export class UI {
     $('nYes').addEventListener('click', () => { this.close('ovNest'); game.giveUp(); });
     $('dAgain').addEventListener('click', () => { this.close('ovDead'); game.afterDeath(); });
     $('mini').addEventListener('click', () => this.openMap());
-    // tap a picture on the panel: an item is put down, a pet goes home
-    $('items').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) game.putDown(P.carry[+b.dataset.i]); });
-    $('pals').addEventListener('click', e => { const b = e.target.closest('[data-p]'), p = b && game.pets.list.find(q => q.id === b.dataset.p); if (p && p.mine) game.pets.release(p); });
+    // tap a picture on the panel: a small popup asks first, then the item is put down or the pet goes home
+    $('items').addEventListener('click', e => { const b = e.target.closest('[data-i]'); const i = b && P.carry[+b.dataset.i]; if (i && game.canPutDown()) this.askLet(itemPic(i), `Put down the ${i.name.toLowerCase()}?`, 'Put down', () => { if (P.carry.includes(i)) game.putDown(i); }); });
+    $('pals').addEventListener('click', e => { const b = e.target.closest('[data-p]'), p = b && game.pets.list.find(q => q.id === b.dataset.p); if (p && p.mine) this.askLet(petPic(p), `Let ${p.name} go home?`, 'Go home', () => { if (p.mine) game.pets.release(p); }); });
+    // the little "let go?" popup: keeping is always the safe answer, also when tapping outside it
+    $('letNo').addEventListener('click', () => this.close('ovLet'));
+    $('letYes').addEventListener('click', () => { this.close('ovLet'); const f = this.letFn; this.letFn = null; f && f(); });
+    $('ovLet').addEventListener('click', e => { if (e.target === $('ovLet')) this.close('ovLet'); });
     $('mapClose').addEventListener('click', () => this.close('ovMap'));
     this.wireMap();
     $('bPower').addEventListener('click', () => this.togglePowers());
@@ -75,8 +79,8 @@ export class UI {
     sl.addEventListener('input', () => { const cur = f === 'body' ? D().custom : D().bellyCustom; draw(); if (cur) { const [h, s] = hexToHsl(cur), hex = hslToHex(h, s, +sl.value / 100); if (f === 'body') D().custom = hex; else D().bellyCustom = hex; game.designChanged(null); } });
     draw();
   }
-  close(id) { $(id).style.display = 'none'; this.g.paused = ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap'].some(k => $(k).style.display === 'grid'); }
-  closeAll() { ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap'].forEach(k => $(k).style.display = 'none'); this.g.paused = false; }
+  close(id) { $(id).style.display = 'none'; this.g.paused = ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap', 'ovLet'].some(k => $(k).style.display === 'grid'); }
+  closeAll() { ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap', 'ovLet'].forEach(k => $(k).style.display = 'none'); this.g.paused = false; }
   toast(msg, d = 2.6) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; this.toastT = d; }
   loading(on, title, sub, frac) { $('load').style.display = on ? 'grid' : 'none'; if (title) $('loadT').textContent = title; $('loadS').textContent = sub || ''; $('loadB').style.width = Math.round((frac || 0) * 100) + '%'; }
 
@@ -215,6 +219,7 @@ export class UI {
     ov.addEventListener('click', e => { if (outside && e.target === ov) this.close('ovMap'); outside = false; });
   }
 
+  askLet(pic, q, yes, fn) { this.letFn = fn; $('letPic').innerHTML = pic; $('letQ').textContent = q; $('letYes').textContent = yes; $('letNo').textContent = 'Keep'; this.open('ovLet'); }
   // the picture columns by the mini-map; redrawn only when something changes, so a tap never lands on a picture being swapped
   renderMine() {
     const g = this.g, pets = g.pets ? (g.save.pets || []).map(id => g.pets.list.find(p => p.id === id)).filter(Boolean) : [], old = this.mineKeys || [[], []];

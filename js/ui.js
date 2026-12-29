@@ -4,6 +4,7 @@
 import { TAU, clamp } from './core.js';
 import { PARTS, COLORS, BELLY, COLOR_NAMES, BIOMES, POWERS, STAGES, hexToHsl, hslToHex } from './config.js';
 import { partOf, totals, S, P } from './player.js';
+import { itemPic, petPic, EMPTY_ITEM, EMPTY_PET } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BN = Object.fromEntries(BIOMES.map(b => [b.id, b.name]));
@@ -39,7 +40,11 @@ export class UI {
     $('nYes').addEventListener('click', () => { this.close('ovNest'); game.giveUp(); });
     $('dAgain').addEventListener('click', () => { this.close('ovDead'); game.afterDeath(); });
     $('mini').addEventListener('click', () => this.openMap());
+    // tap a picture on the panel: an item is put down, a pet goes home
+    $('items').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) game.putDown(P.carry[+b.dataset.i]); });
+    $('pals').addEventListener('click', e => { const b = e.target.closest('[data-p]'), p = b && game.pets.list.find(q => q.id === b.dataset.p); if (p && p.mine) game.pets.release(p); });
     $('mapClose').addEventListener('click', () => this.close('ovMap'));
+    this.wireMap();
     $('bPower').addEventListener('click', () => this.togglePowers());
     $('powers').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; game.save.power = b.dataset.p; this.togglePowers(false); this.toast(POWERS[b.dataset.p].name + ' breath ready', 1.4); });
     $('tOpts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const f = this.talkFns[+b.dataset.i]; f && f(); });
@@ -121,7 +126,7 @@ export class UI {
 
   // ---------- maps ----------
   buildMapImage() {
-    const w = this.g.world, R = 384, cv = document.createElement('canvas'); cv.width = cv.height = R;
+    const w = this.g.world, R = 768, cv = document.createElement('canvas'); cv.width = cv.height = R;
     const x = cv.getContext('2d'), img = x.createImageData(R, R), V = w.V;
     for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
       const ix = Math.round(i / (R - 1) * w.N), iz = Math.round(j / (R - 1) * w.N), k = iz * V + ix, o = (j * R + i) * 4;
@@ -132,7 +137,7 @@ export class UI {
     }
     x.putImageData(img, 0, 0);
     // roads
-    x.strokeStyle = '#8a6a44'; x.lineWidth = 1;
+    x.strokeStyle = '#8a6a44'; x.lineWidth = 2;
     for (const rd of w.sites.roads) { x.beginPath(); rd.pts.forEach(([px, pz], i) => { const u = (px + w.half) / w.size * R, v = (pz + w.half) / w.size * R; i ? x.lineTo(u, v) : x.moveTo(u, v); }); x.stroke(); }
     this.mapImg = cv;
   }
@@ -146,9 +151,9 @@ export class UI {
     return out;
   }
   drawMap(cv, cx, cz, span, rotate) {
-    const g = this.g, w = g.world, x = cv.getContext('2d'), W = cv.width, R = this.mapImg.width;
+    const g = this.g, w = g.world, x = cv.getContext('2d'), sharp = cv === $('bigMap') ? cv.width / 512 : 1, W = cv.width / sharp, R = this.mapImg.width;   // the big map is drawn in a 512 grid, at the screen's full sharpness
     const sc = W / span, toPx = (px, pz) => [(px - cx) * sc + W / 2, (pz - cz) * sc + W / 2];
-    x.save(); x.clearRect(0, 0, W, W); x.fillStyle = '#3db5e6'; x.fillRect(0, 0, W, W);
+    x.save(); x.scale(sharp, sharp); x.clearRect(0, 0, W, W); x.fillStyle = '#3db5e6'; x.fillRect(0, 0, W, W);
     const s0 = (cx - span / 2 + w.half) / w.size * R, t0 = (cz - span / 2 + w.half) / w.size * R, sp = span / w.size * R;
     x.imageSmoothingEnabled = true; x.drawImage(this.mapImg, s0, t0, sp, sp, 0, 0, W, W);
     for (const [px, pz, col, r, kind] of this.marks()) {
@@ -175,7 +180,50 @@ export class UI {
     x.fillStyle = '#ffd23f'; x.strokeStyle = '#2b2140'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -8); x.lineTo(6, 7); x.lineTo(0, 3); x.lineTo(-6, 7); x.closePath(); x.fill(); x.stroke();
     x.restore();
   }
-  openMap() { $('mapTitle').textContent = 'Map of world #' + this.g.save.seed; this.drawMap($('bigMap'), 0, 0, this.g.world.size, false); this.open('ovMap'); }
+  openMap() {
+    $('mapTitle').textContent = 'Map of world #' + this.g.save.seed; this.mv = { x: 0, z: 0, zoom: 1 }; this.open('ovMap');
+    const cv = $('bigMap'), px = Math.max(512, Math.min(1120, Math.round(cv.clientWidth * (window.devicePixelRatio || 1)))); if (cv.width !== px) cv.width = cv.height = px;
+    this.mapFinger = {}; this.moveMap();
+  }
+  // the big map's view: zoom 1 = the whole world, up to 8 times closer; never shows past the world's edge
+  moveMap() {
+    const m = this.mv, size = this.g.world.size; m.zoom = clamp(m.zoom, 1, 8); const lim = size / 2 - size / m.zoom / 2; m.x = clamp(m.x, -lim, lim); m.z = clamp(m.z, -lim, lim);
+    $('mapIn').disabled = m.zoom >= 7.99; $('mapOut').disabled = m.zoom <= 1.01;
+    if (!this.mapDue) { this.mapDue = true; requestAnimationFrame(() => { this.mapDue = false; if ($('ovMap').style.display === 'grid') this.drawMap($('bigMap'), m.x, m.z, size / m.zoom, false); }); }
+  }
+  // zoom by k while the world point under (u, v) stays put (u, v = -.5 to .5 across the map)
+  zoomMap(k, u = 0, v = 0) { const m = this.mv, size = this.g.world.size, a = size / m.zoom, z = clamp(m.zoom * k, 1, 8), b = size / z; m.x += u * (a - b); m.z += v * (a - b); m.zoom = z; this.moveMap(); }
+  wireMap() {
+    const cv = $('bigMap'), ov = $('ovMap'), at = e => { const b = cv.getBoundingClientRect(); return { u: (e.clientX - b.left) / b.width - .5, v: (e.clientY - b.top) / b.height - .5 }; };
+    this.mapFinger = {};
+    // one finger drags, two fingers pinch; the mouse wheel zooms too
+    cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) { /* already lifted */ } this.mapFinger[e.pointerId] = at(e); });
+    cv.addEventListener('pointermove', e => {
+      const F = this.mapFinger, old = F[e.pointerId]; if (!old) return; const p = at(e), m = this.mv, span = this.g.world.size / m.zoom, id = Object.keys(F).find(k => k !== String(e.pointerId));
+      if (id === undefined) { m.x -= (p.u - old.u) * span; m.z -= (p.v - old.v) * span; this.moveMap(); }
+      else { const q = F[id], d0 = Math.hypot(old.u - q.u, old.v - q.v), d1 = Math.hypot(p.u - q.u, p.v - q.v), cu = (old.u + q.u) / 2, cv2 = (old.v + q.v) / 2;
+        m.x -= (p.u - old.u) / 2 * span; m.z -= (p.v - old.v) / 2 * span; this.zoomMap(d1 / Math.max(.02, d0), cu + (p.u - old.u) / 2, cv2 + (p.v - old.v) / 2); }
+      F[e.pointerId] = p;
+    });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) cv.addEventListener(n, e => { delete this.mapFinger[e.pointerId]; });
+    cv.addEventListener('wheel', e => { e.preventDefault(); const p = at(e); this.zoomMap(Math.exp(-clamp(e.deltaY, -120, 120) * .0025), p.u, p.v); }, { passive: false });
+    // from the whole map, + goes to where the dragon is
+    $('mapIn').addEventListener('click', () => { const m = this.mv; if (m.zoom < 1.01) { m.x = P.pos.x; m.z = P.pos.z; m.zoom = 1.8; this.moveMap(); } else this.zoomMap(1.8); });
+    $('mapOut').addEventListener('click', () => this.zoomMap(1 / 1.8));
+    // a tap outside the window closes it (it must start and end outside, so dragging the map off its edge doesn't)
+    let outside = false; ov.addEventListener('pointerdown', e => { outside = e.target === ov; });
+    ov.addEventListener('click', e => { if (outside && e.target === ov) this.close('ovMap'); outside = false; });
+  }
+
+  // the picture columns by the mini-map; redrawn only when something changes, so a tap never lands on a picture being swapped
+  renderMine() {
+    const g = this.g, pets = g.pets ? (g.save.pets || []).map(id => g.pets.list.find(p => p.id === id)).filter(Boolean) : [], old = this.mineKeys || [[], []];
+    const ik = P.carry.map(i => i.name + (i.quest ? '!' : '')), pk = pets.map(p => p.id);
+    const fill = (el, tiles, empty) => { while (tiles.length < 3) tiles.push(`<div class="slot empty">${empty}</div>`); $(el).innerHTML = tiles.join(''); };
+    if (!this.mineKeys || ik.join('|') !== old[0].join('|')) fill('items', P.carry.map((i, k) => `<button class="slot${i.quest ? ' job' : ''}${k >= old[0].length ? ' pop' : ''}" data-i="${k}" title="${esc(i.name)}" aria-label="Put down ${esc(i.name)}">${itemPic(i)}</button>`), EMPTY_ITEM);
+    if (!this.mineKeys || pk.join('|') !== old[1].join('|')) fill('pals', pets.map(p => `<button class="slot${old[1].includes(p.id) ? '' : ' pop'}" data-p="${esc(p.id)}" title="${esc(p.name)}" aria-label="Let ${esc(p.name)} the ${p.kind} go home">${petPic(p)}</button>`), EMPTY_PET);
+    this.mineKeys = [ik, pk];
+  }
 
   // ---------- HUD ----------
   update(dt) {
@@ -198,11 +246,11 @@ export class UI {
       const pl = S.under ? (.5 - .5 * Math.cos(performance.now() / 1000 * Math.PI * 1.6)) * .38 : 0;
       $('mOxy').style.background = `rgb(${base.map(c => Math.round(c + (255 - c) * pl)).join(',')})`;
     }
-    $('carry').textContent = P.carry.length ? 'Carrying: ' + P.carry.map(i => i.name).join(', ') : '';
+    this.renderMine();
     const b = P.mode === 'swim' ? (g.world.biomeAt(P.pos.x, P.pos.z) === 'lake' ? 'lake' : 'ocean') : g.curBiome, cf = g.player.comfort(b);
     const town = g.world.settlementAt(P.pos.x, P.pos.z, 10);
     $('biome').textContent = town ? town.name : BN[b];
-    const ce = $('comfort'); ce.className = cf; ce.textContent = cf === 'comfy' ? 'Comfy here' : cf === 'harsh' ? (['tundra', 'glacier', 'taiga', 'alpine'].includes(b) ? 'Too cold: hungry fast' : b === 'ocean' || b === 'lake' || b === 'swamp' ? 'Soggy: hungry fast' : 'Too hot: hungry fast') : '';
+    const ce = $('comfort'); ce.className = cf; ce.textContent = cf === 'comfy' ? '😊 Comfy here' : cf === 'harsh' ? (['tundra', 'glacier', 'taiga', 'alpine'].includes(b) ? '🥶 Too cold: hungry fast' : b === 'ocean' || b === 'lake' || b === 'swamp' ? '💧 Soggy: hungry fast' : '🥵 Too hot: hungry fast') : '';
     $('alt').textContent = P.mode === 'air' && A.canFly ? `Height ${Math.round(P.pos.y)}` : '';
     $('quest').textContent = g.questLine();
     const gt = P.mode === 'climb' ? null : g.findTarget(), gb = $('bGrab');

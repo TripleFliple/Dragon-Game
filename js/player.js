@@ -171,7 +171,7 @@ export class Player {
           const k = (R - d) / d; P.pos.x += dx * k; P.pos.z += dz * k; q.x += dx * k; q.z += dz * k;
         });
         cq.set(q.x, q.y - rr, q.z); const bx = cq.x, bz = cq.z;
-        collide(g.colliders, cq, rr, rr * 2); if (g.boats && !g.boats.on) g.boats.collide(cq, rr, rr * 2, false);
+        collide(g.colliders, cq, rr, rr * 2, null, true); if (g.boats && !g.boats.on) g.boats.collide(cq, rr, rr * 2, false);
         P.pos.x += cq.x - bx; P.pos.z += cq.z - bz;
       }
     }

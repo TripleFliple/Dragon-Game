@@ -58,6 +58,7 @@ One realistic dragon with every part from the hatching screen (wings, legs, tail
 | `js/settlements.js` | Builds towns as merged meshes plus colliders and residents |
 | `js/models.js` | **Model slots**: placeholder dragon, trees, humans; glTF loader + rig contract |
 | `js/player.js` | Dragon movement, survival, growth, breath, death |
+| `js/islands.js` | Floating islands: solid in the exact shape of their models |
 | `js/humans.js` | Human behaviour, instanced rendering, job generator |
 | `js/critters.js` | Animals to hunt and pickups (fruit, treasures) |
 | `js/rivals.js` | Rival dragons and contests |

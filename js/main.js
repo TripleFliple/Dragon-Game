@@ -5,7 +5,7 @@ import { TAU, clamp, lerp, angLerp, smooth, Grid, loadSave, writeSave, loadV1Des
 import { WORLD, QUALITY, DEFAULT_DESIGN, POWERS, TERRITORY, STAGES, PARTS, SIZE_K, GROW } from './config.js';
 import { generateWorld } from './worldgen.js';
 import { Terrain } from './terrain.js';
-import { buildSettlements, animateMills, fallOut } from './settlements.js';
+import { buildSettlements, animateMills, fallOut, collide } from './settlements.js';
 import { Interiors } from './interior.js';
 import { burrowMound } from './caves.js';
 import { Grass } from './grass.js';
@@ -35,7 +35,7 @@ if (SIZE_K > 1 && !save.look) {
   save.look = 1;
 }
 for (const p of PARTS) if (p.opts && !p.opts.some(o => o.id === save.design[p.k])) save.design[p.k] = p.opts[0].id;
-const freshWorldSave = seed => Object.assign(save, { seed, nest: null, bonds: {}, stored: [], found: [], powers: ['puff'], power: 'puff', territories: [], quest: null, bag: null, beacons: [], burrow: null, chest: [], pets: [], unicorns: [], dragonFriends: [], visited: [], state: null, designAtHatch: null });
+const freshWorldSave = seed => Object.assign(save, { seed, nest: null, bonds: {}, stored: [], found: [], powers: ['puff'], power: 'puff', territories: [], quest: null, bag: null, dropped: [], beacons: [], burrow: null, chest: [], pets: [], unicorns: [], dragonFriends: [], visited: [], state: null, designAtHatch: null });
 
 const game = {
   phase: 'custom', paused: false, T: 0, dayT: .32, seen: {}, camYaw: 0, camPitch: .3, lastLook: -9, save, ctrl, keys, P, S,
@@ -206,6 +206,7 @@ async function startWorld(seed, restore) {
   game.phase = 'loading'; ui.closeAll(); $('custom').style.display = 'none';
   if (!game.world || game.world.seed !== seed) await buildWorld(seed);
   if (!save.nest) save.nest = Object.assign({ kind: 'start' }, game.world.sites.nest);
+  for (const it of game.colliders.islands || []) { const n = save.nest, t = it.topAt(n.x, n.z); if (t !== null && Math.abs(t - n.y) < 12) n.y = t; }   // a nest on a floating island sits on its grass
   placeNest(); clearForBurrow(); placeBurrow();
   newDragon(scene);
   const st = save.state, changed = JSON.stringify(save.design) !== JSON.stringify(save.designAtHatch);
@@ -347,10 +348,25 @@ function drink() { S.water = Math.min(100, S.water + 35); if (S.stage < 2) S.gro
 const TNAME = { gem: 'Sparkly gem', shell: 'Pretty shell', pearl: 'Pearl', feather: 'Shiny feather', coin: 'Old gold coin' };
 function pickUp(sp) {
   if (sp.kind === 'bag') { P.carry.push(...save.bag.items); save.bag = null; ui.toast('You found your lost things!', 2); }
+  else if (sp.dropped) { if (P.carry.filter(i => !i.quest).length >= 3) return ui.toast('Your claws are full. Tap a picture by the map to put something down.', 2.8); save.dropped = save.dropped.filter(d => d !== sp); P.carry.push({ name: sp.name, kind: sp.kind }); ui.toast(`You take the ${sp.name.toLowerCase()} again.`, 1.8); }
   else if (sp.kind === 'quest') { save.quest.got = true; P.carry.push({ name: save.quest.item, quest: true }); ui.toast(`Found the ${save.quest.item}! Take it back to ${save.quest.from}.`, 3); }
   else { if (P.carry.filter(i => !i.quest).length >= 3) return ui.toast('Your claws are full. Take your treasures to your nest first.', 2.5); pickups.found.add(sp.id); P.carry.push({ name: TNAME[sp.kind], kind: sp.kind }); ui.toast(`${TNAME[sp.kind]}! Bring it to your nest to keep it safe.`, 2.6); }
   game.sound(880, .15, 'triangle', .06); fx.emit(new V3(sp.x, sp.y + .5, sp.z), ['#ffffff', '#ffd23f'], 14, 3, .3, .7); saveNow();
 }
+// put something down (tapping its picture on the panel): it lies sparkling on the ground below until it is picked up again
+game.putDown = item => {
+  if (!item || game.phase !== 'game' || S.dead) return;
+  if (game.inside) return ui.toast('Go outside first, then you can put it down.', 2.2);
+  if (P.onBoat) return ui.toast('Not on the boat! It could roll into the sea. Put it down on land.', 2.6);
+  const w = game.world, a = P.yaw + (Math.random() - .5), d = P.mode === 'ground' ? .8 + P.size * .9 : 0; let x = P.pos.x + Math.sin(a) * d, z = P.pos.z + Math.cos(a) * d;
+  const under = (px, pz) => { const q = new V3(px, P.pos.y + .3, pz); const f = collide(game.colliders, q, .1, .5); return Math.max(game.player.groundAt(px, P.pos.y + .3, pz), Math.hypot(q.x - px, q.z - pz) < .01 ? f : -1e9); };
+  let y = under(x, z); if (P.mode === 'ground' && P.pos.y - y > 2) { x = P.pos.x; z = P.pos.z; y = under(x, z); }      // not over the edge of an island
+  if (P.mode !== 'swim' || P.pos.y > w.waterAt(x, z) - 3) y = Math.max(y, w.waterAt(x, z));      // it floats, unless put down deep under water
+  P.carry = P.carry.filter(i => i !== item);
+  if (item.quest) { if (save.quest) Object.assign(save.quest, { got: false, x, y: y + .2, z }); }
+  else (save.dropped || (save.dropped = [])).push({ id: 'drop' + Date.now() + Math.random(), dropped: true, name: item.name, kind: item.kind, x, y: y + .2, z });
+  ui.toast(`You put the ${item.name.toLowerCase()} down.`, 1.8); game.sound(440, .12, 'triangle', .06); fx.emit(new V3(x, y + .5, z), ['#ffffff', '#ffd23f'], 10, 2, .25, .6); saveNow();
+};
 function rest(sh) {
   const bond = save.bonds[sh.s.name] || 0;
   if (bond < 2) return ui.talk(`${sh.s.name} dragon shelter`, '', `The shelter keeper says: "This shelter is for dragon friends of ${sh.s.name}. Help our town and you're always welcome!" (Needs: ${BOND_NAMES[2].toLowerCase()})`, [{ label: 'Okay', fn: () => ui.close('ovTalk') }]);

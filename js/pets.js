@@ -42,17 +42,25 @@ export class Pets {
   befriend(p) {
     const g = this.g;
     if (!p.mine) {
-      if (this.mine.length >= MAX) return g.toast('Three pets fit on your back. Tap a pet of yours to let it go home first.', 3);
+      if (this.mine.length >= MAX) return g.toast('Three pets fit on your back. Tap one of your pets by the map to let it go home first.', 3);
       p.mine = true; g.save.pets.push(p.id); p.state = 'follow'; g.toast(`${p.name} the ${p.kind} is your friend now! It follows you and rides on your back when you take off.`, 4); g.saveNow && g.saveNow();
     }
     this.cuddle(p);
   }
   cuddle(p) { p.love = 2.2; const g = this.g; g.fx.emit(this.v.set(p.x, p.y + .9, p.z), HEARTS, 14, 1.6, .22, 1.1, -1); if (p.kind === 'cat') { g.sound(620, .22, 'triangle', .04); } else { g.sound(300, .08, 'square', .03); setTimeout(() => g.sound(330, .08, 'square', .03), 150); } }
+  // let a pet go home. From the ground it runs; from the dragon's back (in the air, at sea) it is simply home again, safe and sound
+  release(p) {
+    const g = this.g, riding = p.state === 'ride' || p.state === 'up' || p.state === 'down' || !!g.inside || g.world.heightAt(p.x, p.z) < g.world.waterAt(p.x, p.z) - .25;
+    g.fx.emit(this.v.set(p.x, p.y + .9, p.z), HEARTS, 14, 1.6, .22, 1.1, -1); g.sound(p.kind === 'cat' ? 620 : 330, .2, 'triangle', .05);
+    p.mine = false; p.sit = 0; g.save.pets = g.save.pets.filter(i => i !== p.id);
+    if (riding) { const c = p.s.spots[Math.floor(Math.random() * p.s.spots.length)]; p.x = c[0]; p.z = c[1]; p.y = flat(g, p.x, p.z); p.state = 'idle'; p.t = 2; p.pace = 0; } else { p.state = 'home'; p.t = 25; }
+    g.toast(`Bye, ${p.name}! ${p.name} goes home to ${p.s.name}.`, 2.5); g.saveNow();
+  }
   menu(p) {
     const g = this.g, ui = g.ui, bye = () => ui.close('ovTalk');
     ui.talk(p.name, `Your ${p.kind}`, p.kind === 'cat' ? `${p.name} purrs and rubs against your leg.` : `${p.name} wags and looks up at you.`, [
       { label: 'Cuddle', fn: () => { bye(); this.cuddle(p); } },
-      { label: `Let ${p.name} go home`, fn: () => { bye(); p.mine = false; g.save.pets = g.save.pets.filter(i => i !== p.id); p.state = 'home'; p.t = 25; g.toast(`${p.name} runs off home to ${p.s.name}.`, 2.5); g.saveNow(); } },
+      { label: `Let ${p.name} go home`, fn: () => { bye(); this.release(p); } },
       { label: 'Not now', fn: bye }]);
   }
   nearest(pos, r, mine) { let best = null, bd = r; for (const p of this.list) { if (!!p.mine !== mine || p.state === 'ride' || p.state === 'up') continue; const d = Math.hypot(p.x - pos.x, p.z - pos.z); if (d < bd && Math.abs(p.y - pos.y) < 4) { bd = d; best = p; } } return best; }

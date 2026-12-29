@@ -4,8 +4,10 @@
 
 import { caveMouth } from './caves.js';
 import { TAU, rng, personName } from './core.js';
+import { WORLD } from './config.js';
 import { dressUp } from './wardrobe.js';
 import { mergePieces, propModels, variantsOf } from './models.js';
+import { IslandSolid } from './islands.js';
 const THREE = window.THREE;
 
 const WALLS = ['#efe6d2', '#e8dcc0', '#d9cbb0', '#f3efe6', '#e6d6bf'];
@@ -32,6 +34,7 @@ const cylU = (seg = 10) => new THREE.CylinderGeometry(1, 1, 1, seg).translate(0,
 const coneU = (seg = 10) => new THREE.ConeGeometry(1, 1, seg).translate(0, .5, 0);
 
 export function buildSettlements(world, scene, colliders) {
+  colliders.islands = [];   // floating islands, solid in the exact shape of their models
   const out = { meshes: [], humans: [], beacons: [], shelters: [], all: [], mills: [], falls: [], portals: [] };
   // floating islands: calm the bright lime grass of the island models a little (once per material), to sit with the graded ground
   if (propModels.island) for (const v of variantsOf(propModels.island)) for (const part of v.parts) { const m = part.mat; if (m && m.color && !m.userData.graded) { m.color.multiply(new THREE.Color(.9, .8, .76)); m.userData.graded = true;
@@ -84,12 +87,23 @@ export function buildSettlements(world, scene, colliders) {
   };
   const DIRT = [98, 86, 68], CITYGROUND = [108, 103, 96];   // ground colours are stored 0-255
   const streets = []; // cobble strips: [x0, z0, x1, z1, width]
+  const SAFE = WORLD.stormRadius - 75;                                  // the storm starts pushing 60 inside its wall: islands stay within this
+  // no mountain top may poke through a floating island: lift the island until its grass is clear
+  const lift = (x, z, R, y) => { for (let q = 0; q < 48; q++) { const a = q / 16 * TAU, e = R * (.35 + .4 * Math.floor(q / 16)); y = Math.max(y, world.heightAt(x + Math.cos(a) * e, z + Math.sin(a) * e) + R * .8); } return y; };
+  for (const s of world.sites.sky) if (!s.great) s.y = lift(s.x, s.z, s.r, s.y);
+  // the cloud isle: nudged aside if a sky city took its place, and kept out of the storm
+  for (const t of world.sites.territories) if (t.island) {
+    const x0 = t.x, z0 = t.z, ok = () => Math.hypot(t.x, t.z) < SAFE - 20 && world.sites.sky.every(s => Math.hypot(s.x - t.x, s.z - t.z) > s.r + (s.great ? 60 : 95));
+    for (let d = 0; d < 700 && !ok(); d += 40) for (let q = 0; q < 12 && !ok(); q++) { t.x = x0 + Math.cos(q / 12 * TAU) * d; t.z = z0 + Math.sin(q / 12 * TAU) * d; }
+    t.y = lift(t.x, t.z, 16, t.y);
+  }
   for (const s of world.allSettlements()) {
     const r = rng(Math.floor(s.x * 13 + s.z * 7) ^ world.seed), P = [];
     const cs = Math.cos(s.rot), sn = Math.sin(s.rot);
     const W = (lx, lz) => [s.x + lx * cs + lz * sn, s.z - lx * sn + lz * cs];
     const dome = (d, R) => .06 * R * Math.max(0, 1 - (d / R) ** 2);   // island tops rise gently toward the middle
-    const ground = (x, z) => s.great ? s.y : s.kind === 'sky' ? s.y + dome(Math.hypot(x - s.x, z - s.z), s.r) : Math.max(world.heightAt(x, z), 0.2);
+    let isl = null;                                                   // this sky city's own island, once it is placed
+    const ground = (x, z) => s.great ? s.y : isl ? isl.under(x, z, 3) : s.kind === 'sky' ? s.y + dome(Math.hypot(x - s.x, z - s.z), s.r) : Math.max(world.heightAt(x, z), 0.2);
     // add an oriented box piece + collider. local pos, size, yaw
     const addBox = (lx, lz, w, d, h, color, yaw = 0, y0 = null, solid = true, roofColor = null, roofH = 0) => {
       const [x, z] = W(lx, lz), g = y0 ?? ground(x, z) - .3;
@@ -147,14 +161,8 @@ export function buildSettlements(world, scene, colliders) {
       return [x, g + h + .5, z];
     };
     const houses = [], spots = [], cottages = [];
-    // floating island model (top at y, radius R), with a collider to stand on
-    const addIsland = (x, z, y, R, vi, rot, site) => {
-      const im = propModels.island; if (!im) return false;
-      const vs = variantsOf(im), v = vs[Math.abs(vi) % vs.length], k = R / 10;
-      for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
-      for (let i = 0; i < 8; i++) { const rr = R * .92 * (1 - i / 8); colliders.add({ x, z, r: rr, bottom: y - R * 1.2, top: y + .1 + dome(rr, R), s: site, island: true }); } // gently domed top
-      return true;
-    };
+    // floating island model (lip at y, radius R), solid in the shape of the model
+    const addIsland = (x, z, y, R, vi, rot) => placeIsland(scene, out, colliders, x, y, z, R, vi, rot);
     // a cottage at a world point (islets have their own height)
     const addCottageAt = (x, z, y, yaw, w, d) => {
       const cm = propModels.cottage; if (!cm) return;
@@ -166,6 +174,7 @@ export function buildSettlements(world, scene, colliders) {
     const addTreeAt = (x, z, y, rr) => {
       const tm = propModels.broad; if (!tm) return; const v = variantsOf(tm)[Math.floor(rr() * 3) % variantsOf(tm).length], sc = rr.range(.9, 1.3), rot = rr() * TAU;
       for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y - .15, z); m.rotation.y = rot; m.scale.setScalar(sc); scene.add(m); out.meshes.push(m); }
+      if (!s.great) colliders.add(treeSolid(v, x, y - .15, z, sc));
     };
     // rope bridge: sagging planks with rope rails, walkable
     const bridge = (x0, z0, y0, x1, z1, y1) => {
@@ -177,7 +186,8 @@ export function buildSettlements(world, scene, colliders) {
         P.push({ g: BOX, c: '#6b5236', p: [(xa + xb) / 2 + sx, (ya + yb) / 2 + .9, (za + zb) / 2 + sz], r: [0, ang, -Math.atan2(yb - ya, Math.hypot(xb - xa, zb - za))], s: [len, .07, .07] });
         if (i % 2 === 0) P.push({ g: BOX, c: '#5a4430', p: [xa + sx, ya, za + sz], s: [.12, 1, .12] });
       }
-      for (let i = 0; i < Math.ceil(L / 3); i++) { const [x, y, z] = at((i + .5) / Math.ceil(L / 3)); colliders.add({ x, z, ang, hx: L / Math.ceil(L / 3) / 2 + .2, hz: 1.2, bottom: y - .5, top: y, s }); }
+      // floor pieces that slope with the planks, so steep bridges can be walked both ways
+      for (let i = 0, m = Math.ceil(L / 3); i < m; i++) { const [xa, ya, za] = at(i / m), [xb, yb, zb] = at((i + 1) / m), hx = L / m / 2; colliders.add({ x: (xa + xb) / 2, z: (za + zb) / 2, ang, hx: hx + .2, hz: 1.2, bottom: Math.min(ya, yb) - .5, top: (ya + yb) / 2, slope: (yb - ya) / (hx * 2), s }); }
     };
     // turn a house at local (lx, lz) so its front door looks at local point (tx, tz)
     const face = (lx, lz, tx, tz) => { const [x, z] = W(lx, lz), [a, b] = W(tx, tz); return Math.atan2(a - x, b - z) - s.rot; };
@@ -410,31 +420,39 @@ export function buildSettlements(world, scene, colliders) {
         out.portals.push({ id: 'manhole', place: 'sewer', name: 'Down the drain...', x: hx, z: hz, y: Y, r: 1.4, ry: 1.5, out: { x: qx, y: Y + .2, z: qz, yaw: wyaw(1, 0) } }); }
     } else if (s.kind === 'sky') {
       const R = s.r, [cx, cz] = W(0, 0);
-      if (!addIsland(cx, cz, s.y, R, [0, 1, 3][Math.floor(r() * 3)], s.rot, s)) {
+      isl = addIsland(cx, cz, s.y, R, [0, 1, 3][Math.floor(r() * 3)], s.rot);
+      const edge = a => isl ? isl.edge(a) : R, topAt = (x, z, d) => { const t = isl && isl.topAt(x, z); return t ?? s.y + dome(d, R); };   // (some islands are oval: keep things on the grass)
+      if (!isl) {
         P.push({ g: CYL, c: '#7fc25a', p: [cx, s.y - 1.5, cz], s: [R, 2.5, R] });
         P.push({ g: new THREE.ConeGeometry(1, 1, 9).rotateX(Math.PI).translate(0, -.5, 0), c: '#a08c7a', p: [cx, s.y - 1.4, cz], s: [R * .98, R * 1.7, R * .98] });
         colliders.add({ x: cx, z: cz, r: R, bottom: s.y - R * 1.6, top: s.y + 1, s, island: true });
       }
       // a few trees and flower beds near the island's rim, from their own random numbers (the city's layout stays the same)
       { const rr = rng((s.x * 73856093 ^ s.z * 19349663) | 0);
-        for (let k = 0; k < 7; k++) { const a = rr() * TAU, d = R * rr.range(.78, .9), tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d; addTreeAt(tx, tz, s.y - .35 + dome(d, R), rr); }
-        for (let k = 0; k < 10; k++) { const a = rr() * TAU, d = R * rr.range(.55, .88), fx = cx + Math.cos(a) * d, fz = cz + Math.sin(a) * d, fy = s.y + dome(d, R) - .1, col = ['#e86a8a', '#f0c94a', '#ffffff', '#b58ae8', '#ff8f5a'][k % 5];
+        for (let k = 0; k < 7; k++) { const a = rr() * TAU, d = Math.min(R * rr.range(.78, .9), edge(a) * .92), tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d; addTreeAt(tx, tz, topAt(tx, tz, d) - .1, rr); }
+        for (let k = 0; k < 10; k++) { const a = rr() * TAU, d = Math.min(R * rr.range(.55, .88), edge(a) * .92), fx = cx + Math.cos(a) * d, fz = cz + Math.sin(a) * d, fy = topAt(fx, fz, d) - .1, col = ['#e86a8a', '#f0c94a', '#ffffff', '#b58ae8', '#ff8f5a'][k % 5];
           for (let j = 0; j < 5; j++) P.push({ g: BOX, c: j ? col : '#4f8a3a', p: [fx + Math.cos(j * 1.3) * .6 * (j > 0), fy, fz + Math.sin(j * 1.3) * .6 * (j > 0)], r: [0, j, 0], s: j ? [.28, .5, .28] : [1.6, .3, 1.6] }); } }
       // homestead islets around the city, each with a cottage and a tree; some hang on rope bridges
-      const nI = r.int(3, 5);
+      const nI = r.int(3, 5), placed = [];
       for (let k = 0; k < nI; k++) {
-        const a = k / nI * TAU + r.range(-.3, .3), Ri = r.range(7, 12), dist = R + Ri + r.range(14, 34), y = s.y + r.range(-12, 6);
-        const ix = cx + Math.cos(a) * dist, iz = cz + Math.sin(a) * dist;
-        addIsland(ix, iz, y, Ri, k % 2 ? 3 : 0, r() * TAU, s);
-        const yaw = Math.atan2(cx - ix, cz - iz);
-        addCottageAt(ix + Math.cos(a) * Ri * .2, iz + Math.sin(a) * Ri * .2, y - .55 + dome(Ri * .2, Ri), yaw, r.range(5.5, 7), r.range(5, 6.5));
-        addTreeAt(ix - Math.sin(a) * Ri * .5, iz + Math.cos(a) * Ri * .5, y - .35 + dome(Ri * .5, Ri), r);
-        r(); bridge(cx + Math.cos(a) * R * .9, cz + Math.sin(a) * R * .9, s.y, ix - Math.cos(a) * Ri * .85, iz - Math.sin(a) * Ri * .85, y);
+        let a = k / nI * TAU + r.range(-.3, .3), y; const Ri = r.range(7, 12), gap = Ri + r.range(14, 34), y0 = s.y + r.range(-12, 6), at = a, dist = () => Math.max(R, edge(a)) + gap;
+        // keep clear of mountain tops: swing round a little, or float higher
+        const clear = () => { let h = -1e9; const x = cx + Math.cos(a) * dist(), z = cz + Math.sin(a) * dist(); for (let q = 0; q < 9; q++) { const b = q / 8 * TAU, e = q ? Ri * 1.1 : 0; h = Math.max(h, world.heightAt(x + Math.cos(b) * e, z + Math.sin(b) * e)); } return h + Ri * .8; };
+        const roomy = () => { const x = cx + Math.cos(a) * dist(), z = cz + Math.sin(a) * dist(); return Math.hypot(x, z) + Ri * 1.1 < SAFE && placed.every(q => Math.hypot(q[0] - x, q[1] - z) > (q[2] + Ri) * 1.15 + 4); };
+        for (const m of [true, false]) { let ok = false; for (let q = 0; q < 42 && !ok; q++) { a = at + Math.ceil(q / 2) * (q % 2 ? .15 : -.15); ok = roomy() && (!m || clear() < y0); } if (ok) break; a = at; }
+        y = Math.max(y0, clear());
+        const ix = cx + Math.cos(a) * dist(), iz = cz + Math.sin(a) * dist(); placed.push([ix, iz, Ri]);
+        const it = addIsland(ix, iz, y, Ri, k % 2 ? 3 : 0, r() * TAU), itop = (x, z, d) => { const t = it && it.topAt(x, z); return t ?? y + dome(d, Ri); };
+        const yaw = Math.atan2(cx - ix, cz - iz), hx = ix + Math.cos(a) * Ri * .2, hz = iz + Math.sin(a) * Ri * .2;
+        addCottageAt(hx, hz, (it ? it.under(hx, hz, 2.5) : y + dome(Ri * .2, Ri)) - .2, yaw, r.range(5.5, 7), r.range(5, 6.5));
+        { const tx = ix - Math.sin(a) * Ri * .5, tz = iz + Math.cos(a) * Ri * .5; addTreeAt(tx, tz, itop(tx, tz, Ri * .5) - .1, r); }
+        // the bridge starts and ends on the grass, whatever the shape of the two islands
+        r(); { const d0 = edge(a) * .96, d1 = (it ? it.edge(a + Math.PI) : Ri) * .94, x0 = cx + Math.cos(a) * d0, z0 = cz + Math.sin(a) * d0, x1 = ix - Math.cos(a) * d1, z1 = iz - Math.sin(a) * d1; bridge(x0, z0, topAt(x0, z0, d0) + .1, x1, z1, itop(x1, z1, d1) + .1); }
         spots.push([ix, iz]);
       }
       const nT = r.int(3, 5);
       for (let k = 0; k < nT; k++) { const a = k / nT * TAU + r() , d = R * r.range(.15, .6); addTower(Math.cos(a) * d, Math.sin(a) * d, r.range(1.8, 3), r.range(10, 22), r.pick(SKYW), r.pick(SKYR)); }
-      for (let k = 0, nh = r.int(6, 10); k < nh; k++) { const a = k / nh * TAU + r.range(-.25, .25), d = R * r.range(.3, .78), hx = Math.cos(a) * d, hz = Math.sin(a) * d; addHouse(hx, hz, face(hx, hz, 0, 0), true); }
+      for (let k = 0, nh = r.int(6, 10); k < nh; k++) { const a = k / nh * TAU + r.range(-.25, .25), d = Math.min(R * r.range(.3, .78), isl ? edge(a - s.rot) - 5.5 : R), hx = Math.cos(a) * d, hz = Math.sin(a) * d; addHouse(hx, hz, face(hx, hz, 0, 0), true); }
       r(); r();                                                        // (was the blue waterfall wall)
       spots.push(W(0, 0), W(R * .3, R * .3));
     }
@@ -533,19 +551,24 @@ export function buildSettlements(world, scene, colliders) {
     } }
   // wild floating islands with nobody living on them, waiting to be found
   if (propModels.island) {
-    const r = rng(world.seed ^ 0x51a7), vs = variantsOf(propModels.island), sky = world.sites.sky, isles = world.sites.isles = [];
+    const r = rng(world.seed ^ 0x51a7), vs = variantsOf(propModels.island), sky = world.sites.sky, isles = world.sites.isles = [], nests = world.sites.territories.filter(t => t.island);
     for (let tries = 0; tries < 400 && isles.length < 14; tries++) {
-      const x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8;
-      if (sky.some(s => Math.hypot(s.x - x, s.z - z) < (s.great ? s.r + 200 : 260)) || isles.some(i => Math.hypot(i.x - x, i.z - z) < 180)) continue;
-      const R = r.range(8, 28), y = Math.max(world.heightAt(x, z) + 40 + R * 2.7, 130 + r() * 110), rot = r() * TAU, k = R / 10, v = vs[Math.floor(r() * vs.length)];
-      for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
-      for (let i = 0; i < 8; i++) { const rr = R * .92 * (1 - i / 8); colliders.add({ x, z, r: rr, bottom: y - R * 1.2, top: y + .1 + .06 * R * Math.max(0, 1 - (rr / R) ** 2), island: true }); }
+      let x = (r() - .5) * world.size * .8, z = (r() - .5) * world.size * .8; { const d = Math.hypot(x, z), m = SAFE - 40; if (d > m) { x *= m / d; z *= m / d; } }   // out of the storm
+      if (sky.some(s => Math.hypot(s.x - x, s.z - z) < (s.great ? s.r + 200 : 260)) || isles.some(i => Math.hypot(i.x - x, i.z - z) < 180) || nests.some(t => Math.hypot(t.x - x, t.z - z) < 120)) continue;
+      const R = r.range(8, 28), y = lift(x, z, R, Math.max(world.heightAt(x, z) + 40 + R * 2.7, 130 + r() * 110)), rot = r() * TAU, it = placeIsland(scene, out, colliders, x, y, z, R, Math.floor(r() * vs.length), rot), top = (x, z) => it.topAt(x, z) ?? y;
       const nt = Math.round(R / 6);
-      for (let i = 0; i < nt; i++) { const a = r() * TAU, d = r() * R * .6, tm = propModels.broad; if (!tm) break; const tv = variantsOf(tm)[i % variantsOf(tm).length], sc = r.range(.9, 1.4), ro = r() * TAU;
-        for (const part of tv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x + Math.cos(a) * d, y - .35 + .06 * R * Math.max(0, 1 - (d / R) ** 2), z + Math.sin(a) * d); m.rotation.y = ro; m.scale.setScalar(sc); scene.add(m); out.meshes.push(m); } }
-      if (propModels.rock) { const a = r() * TAU, d = R * .5, rv = variantsOf(propModels.rock)[Math.floor(r() * 4) % variantsOf(propModels.rock).length];
-        for (const part of rv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x + Math.cos(a) * d, y - .3 + .06 * R * .75, z + Math.sin(a) * d); m.scale.setScalar(r.range(.8, 1.6)); scene.add(m); out.meshes.push(m); } }
+      for (let i = 0; i < nt; i++) { const a = r() * TAU, d = Math.min(r() * R * .6, it.edge(a) * .85), tm = propModels.broad; if (!tm) break; const tv = variantsOf(tm)[i % variantsOf(tm).length], sc = r.range(.9, 1.4), ro = r() * TAU, tx = x + Math.cos(a) * d, tz = z + Math.sin(a) * d, ty = top(tx, tz) - .25;
+        for (const part of tv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(tx, ty, tz); m.rotation.y = ro; m.scale.setScalar(sc); scene.add(m); out.meshes.push(m); }
+        colliders.add(treeSolid(tv, tx, ty, tz, sc)); }
+      if (propModels.rock) { const a = r() * TAU, d = R * .5, rv = variantsOf(propModels.rock)[Math.floor(r() * 4) % variantsOf(propModels.rock).length], rx = x + Math.cos(a) * d, rz = z + Math.sin(a) * d, ry = top(rx, rz) - .2; let sc = 1;
+        for (const part of rv.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(rx, ry, rz); m.scale.setScalar(sc = r.range(.8, 1.6)); scene.add(m); out.meshes.push(m); }
+        colliders.add({ x: rx, z: rz, r: (rv.size.x + rv.size.z) / 4 * sc, bottom: ry, top: ry + rv.size.y * sc, dome: true }); }   // rounded: small rocks are stepped onto
       isles.push({ x, z, y, r: R });
+    }
+    // the cloud isle, a prime nest spot held by a rival: a grassy island with its nest place in the middle
+    for (const t of nests) {
+      const R = 16, k = R / 10, vi = 3 % vs.length, probe = new IslandSolid(propModels.island, vi, t.x, 0, t.z, k, 0);
+      placeIsland(scene, out, colliders, t.x, t.y - probe.topAt(t.x, t.z), t.z, R, vi, 0);
     }
   }
   // cobblestones on the city streets and squares: strips laid on the ground, stones drawn in the shader
@@ -641,15 +664,29 @@ export function animateMills(out, t) {
   out.millMesh.instanceMatrix.needsUpdate = true;
 }
 
+// a floating island model with its lip at height y and radius about R; returns its solid shape (null without the models)
+function placeIsland(scene, out, colliders, x, y, z, R, vi, rot) {
+  const im = propModels.island; if (!im) return null;
+  const vs = variantsOf(im), v = vs[Math.abs(vi) % vs.length], k = R / 10;
+  for (const part of v.parts) { const m = new THREE.Mesh(part.geo, part.mat); m.position.set(x, y, z); m.rotation.y = rot; m.scale.set(k, k, k); scene.add(m); out.meshes.push(m); }
+  const it = new IslandSolid(im, vi, x, y, z, k, rot); colliders.islands.push(it); return it;
+}
+// a tree on an island: its trunk blocks the way, its crown can be landed on
+const treeSolid = (v, x, y, z, sc) => ({ x, z, r: .4 * sc, bottom: y, top: y + v.size.y * sc * .93, perch: 1.8 * sc });
+
 // Colliders: oriented boxes {x,z,ang,hx,hz,bottom,top} or circles {x,z,r,bottom,top}.
 // Push a body (pos, radius, height) out of solids; returns highest surface under it.
-export function collide(grid, pos, rad, height, onTop) {
+// part = a piece of the dragon's body (head, tail...) rather than the dragon itself: the island it stands on doesn't push those.
+export function collide(grid, pos, rad, height, onTop, part) {
   let floor = -1e9;
+  if (!part) { grid.standing = null; grid.onBridge = false; }
   grid.query(pos.x, pos.z, rad + 30, c => {
     const dx = pos.x - c.x, dz = pos.z - c.z;
     if (c.r !== undefined) {
       const d = Math.hypot(dx, dz), R = c.r + rad;
+      if (c.perch && d < c.perch && pos.y >= c.top - .7) { if (c.top > floor) floor = c.top; return; }
       if (d >= R) return;
+      if (c.dome) { const e = Math.max(0, d - rad), at = q => c.bottom + (c.top - c.bottom) * Math.sqrt(Math.max(0, 1 - (q / c.r) ** 2)) ** .6; if (pos.y >= at(e) - Math.max(.7, rad)) { if (d < c.r) floor = Math.max(floor, at(d)); return; } }
       if (pos.y >= c.top - .6) { if (d < c.r + rad * .3 && c.top > floor) floor = c.top; return; }
       if (pos.y + height < c.bottom) return;
       const k = R / (d || .01); pos.x = c.x + dx * k; pos.z = c.z + dz * k;
@@ -659,6 +696,7 @@ export function collide(grid, pos, rad, height, onTop) {
       let lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
       const ex = c.hx + rad, ez = c.hz + rad;
       if (Math.abs(lx) >= ex || Math.abs(lz) >= ez) return;
+      if (c.slope !== undefined) { const t = c.top + c.slope * Math.max(-c.hx, Math.min(c.hx, lx)); if (pos.y >= t - 1.6) { if (Math.abs(lz) < c.hz + rad * .3) { if (t > floor) floor = t; if (!part && pos.y < t + 1) grid.onBridge = true; } } return; }   // a bridge: walk on it, or pass underneath
       if (pos.y >= c.top - .6) { if (Math.abs(lx) < c.hx + rad * .3 && Math.abs(lz) < c.hz + rad * .3 && c.top > floor) floor = c.top; return; }
       if (pos.y + height < c.bottom) return;
       const px = ex - Math.abs(lx), pz = ez - Math.abs(lz);
@@ -667,5 +705,10 @@ export function collide(grid, pos, rad, height, onTop) {
       if (onTop) onTop(c);
     }
   });
+  // on a rope bridge the island at its end is a step up, not a wall
+  if (grid.islands && !(part && grid.onBridge)) for (const it of grid.islands) {
+    if (part && it === grid.standing) continue;
+    const f = it.collide(pos, rad, height, !part && grid.onBridge); if (f > floor) { floor = f; if (!part) grid.standing = it; }
+  }
   return floor;
 }

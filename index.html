@@ -38,10 +38,14 @@
     <div class="m"><span>Health</span><i><b id="mHealth" style="background:#ff5d7a"></b></i></div>
     <div class="m"><span>Grow</span><i><b id="mGrow" style="background:#4cc26a"></b></i></div>
     <div class="m" id="oxyRow" style="display:none"><span>Air</span><i><b id="mOxy" style="background:#7fe0ff"></b></i></div>
-    <div id="carry"></div>
   </div>
   <div id="topr"><button class="pill" id="bNest">Back to nest</button><button class="pill" id="bMenu">Menu</button></div>
-  <div id="where"><canvas id="mini" width="132" height="132" aria-label="Map. Tap to open the big map"></canvas><span id="biome">Meadow</span><span id="comfort"></span><span id="alt"></span><span id="quest"></span></div>
+  <div id="where">
+    <div id="mine"><div id="items" aria-label="Things you carry. Tap one to put it down"></div><div id="pals" aria-label="Your pets. Tap one to let it go home"></div></div>
+    <canvas id="mini" width="132" height="132" aria-label="Map. Tap to open the big map"></canvas>
+    <div id="here"><span id="biome">Meadow</span><span id="comfort"></span><span id="alt"></span></div>
+    <span id="quest"></span>
+  </div>
   <div id="toast"></div>
   <div id="contest"><b id="cName"></b><span id="cTime"></span><div id="cScore"></div></div>
   <button id="roarBtn">ROAR!</button>
@@ -98,7 +102,7 @@
 
 <div class="ov" id="ovMap"><div class="card wide">
   <h2 id="mapTitle">Map</h2>
-  <canvas id="bigMap" width="512" height="512"></canvas>
+  <div id="mapBox"><canvas id="bigMap" width="512" height="512" aria-label="Big map. Drag to move, pinch to zoom"></canvas><div id="mapZoom"><button id="mapIn" aria-label="Zoom in">+</button><button id="mapOut" aria-label="Zoom out">&minus;</button></div></div>
   <p class="note">Yellow arrow: you. Gold ring: your nest. Brown ring: your burrow. Red: cities. Purple: fortresses. Orange: villages. White: sky cities. Black: rival nest spots. Stars: breath power places.</p>
   <div class="row"><button class="big" id="mapClose">Close</button></div>
 </div></div>

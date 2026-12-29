@@ -46,7 +46,20 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 @keyframes hungry{0%,100%{box-shadow:0 0 0 0 #ff2b2b00;background:#ff2b2b22}50%{box-shadow:0 0 0 3px #ff2b2bcc,0 0 14px 4px #ff2b2b99;background:#ff2b2b88}}
 #topr{position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(8px + env(safe-area-inset-top));display:flex;gap:6px;pointer-events:auto}
 .pill{background:#fffaf0e6;padding:4px 14px;border-radius:999px;font-weight:700;min-height:44px;font-size:15px}
-#where{position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top));background:#fffaf0d0;border-radius:14px;padding:4px 10px;font-size:13px;font-weight:700;text-align:right;display:grid;gap:0;justify-items:end}
+#where{position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top));background:#fffaf0e0;border-radius:18px;padding:8px;font-size:13px;line-height:1.3;font-weight:700;text-align:center;display:grid;grid-template-columns:auto auto;gap:6px 8px;align-items:start;justify-items:center}
+#mine{display:flex;gap:6px}
+#items,#pals{display:flex;flex-direction:column;gap:4px;width:44px;max-height:140px;overflow-y:auto;scrollbar-width:none}
+#items:empty,#pals:empty{display:none}
+.slot{flex:none;width:44px;height:44px;padding:3px;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 2px #2b214018;pointer-events:auto;touch-action:manipulation}
+.slot svg{display:block;width:100%;height:100%;pointer-events:none}
+.slot.empty{background:#2b21400d;box-shadow:none;pointer-events:none}.slot.empty svg{opacity:.13;padding:7px}
+.slot.job{box-shadow:inset 0 0 0 3px #ff7b39}
+.slot.pop{animation:pop .35s ease-out}
+.slot:active:not(.empty){transform:scale(.88)}
+@keyframes pop{0%{transform:scale(.2)}70%{transform:scale(1.18)}100%{transform:scale(1)}}
+#here,#quest{grid-column:1/-1}
+#here{display:flex;flex-wrap:wrap;justify-content:center;gap:0 10px;max-width:240px}
+#comfort:empty,#alt:empty,#quest:empty{display:none}
 #comfort.harsh{color:#d23a2a}#comfort.comfy{color:#2e8b3e}
 #compass{display:flex;align-items:center;gap:4px}
 #arrow{width:20px;height:20px;display:block}
@@ -83,17 +96,15 @@ body.swapped #bBreath{right:auto;left:24px}
 .soft{min-height:46px;border-radius:14px;background:#0000000f;font-weight:700;padding:4px 12px}
 .keys{text-align:left;font-size:14px;margin-top:10px;line-height:1.45}
 .note{font-size:13px;opacity:.7;margin-top:8px}
-@media (prefers-reduced-motion:reduce){.bar b,#toast{transition:none}}
+@media (prefers-reduced-motion:reduce){.bar b,#toast{transition:none}.slot.pop{animation:none}}
 /* ---- v2 additions ---- */
 #load>div{display:grid;gap:10px;justify-items:center}
 .lbar{width:min(320px,70vw);height:14px;border-radius:8px;background:#0000001a;overflow:hidden}
 .lbar i{display:block;height:100%;width:0;background:var(--acc);border-radius:8px;transition:width .2s}
 #load small{font-size:15px;font-weight:600;opacity:.75}
 #cContinue{margin-top:8px;pointer-events:auto;background:#fffaf0e6}
-#carry{font-size:13px;font-weight:700;min-height:0}
-#where{gap:2px}
 #mini{width:132px;height:132px;border-radius:50%;border:3px solid #fffaf0;box-shadow:0 2px 8px #0003;pointer-events:auto;cursor:pointer;background:#3db5e6}
-#quest{max-width:170px;font-size:12px;color:#7a3d00}
+#quest{max-width:230px;font-size:13px;color:#7a3d00;background:#ffe9c9;border-radius:10px;padding:3px 8px}
 #contest{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);background:#2b2140e8;color:#fff;padding:6px 16px;border-radius:14px;text-align:center;display:none;min-width:200px}
 #contest b{display:block;font-size:18px}
 #cScore{font-weight:700}
@@ -105,8 +116,18 @@ body.swapped #bBreath{right:auto;left:24px}
 #powers button.on{background:var(--acc);color:#fff}
 .card.wide{width:min(94vw,560px)}
 #bigMap{width:100%;height:auto;aspect-ratio:1;border-radius:14px;background:#3db5e6;touch-action:none}
+#mapBox{position:relative;width:min(100%,max(240px,calc(100vh - 230px)));margin:0 auto}
+#bigMap{display:block}
+#mapZoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:8px}
+#mapZoom button{width:48px;height:48px;border-radius:14px;background:#fffaf0;color:#2b2140;font-size:28px;font-weight:800;line-height:1;box-shadow:0 2px 6px #0005;touch-action:manipulation}
+#mapZoom button:disabled{opacity:.5}
 #tOpts button{text-align:center}
 .ov{overflow:auto}
-@media (max-height:520px){#mini{width:96px;height:96px}#meters{width:min(180px,40vw)}}
+@media (max-height:520px){#mini{width:96px;height:96px}#meters{width:min(180px,40vw)}#items,#pals,.slot{width:36px}.slot{height:36px}#items,#pals{max-height:116px}#where{padding:6px;gap:3px 6px}}
+/* narrow phones held upright: the map on top, things and pets in rows under it */
+@media (max-width:560px) and (orientation:portrait){#where{grid-template-columns:auto}#mini{order:-1}#mine{flex-direction:column;gap:4px}#items,#pals{flex-direction:row;width:140px;max-height:none;overflow-x:auto}#here{max-width:140px}#quest{max-width:140px;font-size:12px}}
 #hatchNew{width:100%;margin-top:8px}
 #mOxy{transition:background-color .12s linear}
+/* short screens (phones held sideways): the panel stands beside the Breath button and messages move down, so nothing covers anything */
+@media (max-height:520px) and (orientation:landscape){body:not(.swapped) #where{right:calc(112px + env(safe-area-inset-right))}#toast{top:auto;bottom:calc(14px + env(safe-area-inset-bottom));max-width:330px;font-size:15px}}
+@media (max-width:560px) and (orientation:portrait){#toast{top:50%}}

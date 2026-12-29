@@ -234,6 +234,7 @@ export class Pickups {
     for (const t of g.world.treasures) if (!this.found.has(t.id)) list.push(t);
     const q = g.save.quest; if (q && q.type === 'fetch' && !q.got) list.push({ id: 'quest', kind: 'quest', x: q.x, y: q.y, z: q.z });
     const b = g.save.bag; if (b) list.push({ id: 'bag', kind: 'bag', x: b.x, y: b.y, z: b.z });
+    for (const d of g.save.dropped || []) list.push(d);                 // things the dragon put down
     return list;
   }
   update(dt) {

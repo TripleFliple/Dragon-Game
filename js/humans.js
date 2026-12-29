@@ -80,12 +80,14 @@ export class Humans {
   // in the sky, people walk only on island tops and bridges: the highest of those under x,z near their height (none = the edge)
   skyFloor(x, z, y, below = 6) {
     let floor = -1e9;
+    for (const it of this.g.colliders.islands || []) { if (Math.abs(x - it.x) > it.R || Math.abs(z - it.z) > it.R) continue; const t = it.topAt(x, z); if (t !== null && t > it.y - .3 * it.k && t <= y + 3 && t >= y - below && t > floor) floor = t; }
     this.g.colliders.query(x, z, 40, c => {
+      if (c.perch || c.dome) return;
       if (c.top > y + 3 || c.top < y - below) return;
       if (c.r !== undefined) { if (Math.hypot(x - c.x, z - c.z) < c.r - .4 && c.top > floor) floor = c.top; return; }
       if (!(c.hz <= 1.4)) return;  // houses are not floors; bridge planks are narrow
       const cs = Math.cos(c.ang), sn = Math.sin(c.ang), dx = x - c.x, dz = z - c.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < c.hx && Math.abs(lz) < c.hz - .3 && c.top > floor) floor = c.top;
+      const t = c.top + (c.slope || 0) * lx; if (Math.abs(lx) < c.hx && Math.abs(lz) < c.hz - .3 && t > floor) floor = t;
     });
     return floor;
   }

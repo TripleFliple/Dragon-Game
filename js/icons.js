@@ -35,4 +35,5 @@ export function petPic(p) {
 }
 export const BAG = svg(`<path d="M14 11V8c0-6 12-6 12 0v3" fill="none" ${L} stroke-width="2.4"/><path d="M8 18c0-6 4-8 12-8s12 2 12 8v14c0 2-1 4-4 4H12c-3 0-4-2-4-4z" fill="#c9773a" ${L}/><path d="M8 19c4 5 20 5 24 0" fill="none" ${L}/><path d="M13 26h14v7H13z" fill="#e9a86a" ${L}/><path d="M18 20h4v5h-4z" fill="#ffc92e" ${L}/>`);
 export const EMPTY_ITEM = svg('<path d="M11 8h18l7 9-16 17L4 17z" fill="#2b2140"/>');
-export const EMPTY_PET = svg('<g fill="#2b2140"><ellipse cx="20" cy="26" rx="8" ry="6.5"/><ellipse cx="8.5" cy="19" rx="3.2" ry="4.2"/><ellipse cx="15.5" cy="12" rx="3.2" ry="4.5"/><ellipse cx="24.5" cy="12" rx="3.2" ry="4.5"/><ellipse cx="31.5" cy="19" rx="3.2" ry="4.2"/></g>');
+const paw = c => svg(`<g fill="${c}"><ellipse cx="20" cy="26" rx="8" ry="6.5"/><ellipse cx="8.5" cy="19" rx="3.2" ry="4.2"/><ellipse cx="15.5" cy="12" rx="3.2" ry="4.5"/><ellipse cx="24.5" cy="12" rx="3.2" ry="4.5"/><ellipse cx="31.5" cy="19" rx="3.2" ry="4.2"/></g>`);
+export const EMPTY_PET = paw('#2b2140'), PAW = paw('#c9773a');

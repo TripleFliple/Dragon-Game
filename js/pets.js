@@ -25,7 +25,7 @@ export class Pets {
     this.bubble = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 18, 12), new THREE.MeshPhongMaterial({ color: '#bfefff', transparent: true, opacity: .28, shininess: 120, specular: '#ffffff', depthWrite: false }), MAX); this.bubble.frustumCulled = false; this.bubble.count = 0; this.bubble.renderOrder = 3; game.scene.add(this.bubble);
   }
   get mine() { return this.list.filter(p => p.mine); }
-  beside(p, i) { const P = this.g.P, a = P.yaw + Math.PI + (i - 1) * .6; p.x = P.pos.x + Math.sin(a) * (2 + P.size); p.z = P.pos.z + Math.cos(a) * (2 + P.size); p.y = flat(this.g, p.x, p.z); p.state = 'follow'; }
+  beside(p, i) { const P = this.g.P, a = P.yaw + Math.PI + (i - 1) * .6; p.x = P.pos.x + Math.sin(a) * (2 + P.size); p.z = P.pos.z + Math.cos(a) * (2 + P.size); p.y = flat(this.g, p.x, p.z); p.state = 'follow'; p.going = false; }
   // seats along the dragon's back, measured once on its body, fixed to the chest and hips so they move with it
   seats() {
     const D = this.g.dragon; if (!D || !D.rig || !D.root) return null; if (D.petSeats) return D.petSeats;
@@ -63,7 +63,8 @@ export class Pets {
       { label: `Let ${p.name} go home`, fn: () => { bye(); this.release(p); } },
       { label: 'Not now', fn: bye }]);
   }
-  nearest(pos, r, mine) { let best = null, bd = r; for (const p of this.list) { if (!!p.mine !== mine || p.state === 'ride' || p.state === 'up') continue; const d = Math.hypot(p.x - pos.x, p.z - pos.z); if (d < bd && Math.abs(p.y - pos.y) < 4) { bd = d; best = p; } } return best; }
+  // the nearest pet in reach; of several, the one the dragon is facing
+  nearest(pos, r, mine) { let best = null, bd = 1e9; const yaw = this.g.P.yaw; for (const p of this.list) { if (!!p.mine !== mine || p.state === 'ride' || p.state === 'up') continue; const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz), k = d * 1.5 - .5 * (dx * Math.sin(yaw) + dz * Math.cos(yaw)); if (d < r && k < bd && Math.abs(p.y - pos.y) < 4) { bd = k; best = p; } } return best; }
   goTo(p, tx, tz, sp, dt, stop = .5) {      // trot towards a point, round trees and out of water
     const w = this.g.world, dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz); if (d < stop) { p.pace = lerp(p.pace, 0, 1 - Math.exp(-dt * 8)); return true; }
     p.yaw = angLerp(p.yaw, Math.atan2(dx, dz), 1 - Math.exp(-dt * 9)); sp = Math.min(sp, d * 3);
@@ -91,7 +92,7 @@ export class Pets {
           p.hop = Math.min(1, p.hop + dt / .32); this.seatPos(i, this.v); const h = p.hop;
           p.x = lerp(p.from[0], this.v.x, h); p.z = lerp(p.from[2], this.v.z, h); p.y = lerp(p.from[1], this.v.y, h) + Math.sin(h * Math.PI) * .8; p.yaw = angLerp(p.yaw, P.yaw, .3); p.pace = 1; p.walk = 1.2; p.sit = 0; if (h >= 1) { p.state = 'ride'; p.sit = 0; }
         } else if (p.state === 'down') {
-          p.hop = Math.min(1, p.hop + dt / .42); const h = p.hop, gy = flat(g, p.to[0], p.to[1]); p.x = lerp(p.from[0], p.to[0], h); p.z = lerp(p.from[2], p.to[1], h); p.y = lerp(p.from[1], gy, h * h) + Math.sin(h * Math.PI) * .5; p.pace = 1; p.walk = 1.2; p.sit = 0; if (h >= 1) p.state = 'follow';
+          p.hop = Math.min(1, p.hop + dt / .42); const h = p.hop, gy = flat(g, p.to[0], p.to[1]); p.x = lerp(p.from[0], p.to[0], h); p.z = lerp(p.from[2], p.to[1], h); p.y = lerp(p.from[1], gy, h * h) + Math.sin(h * Math.PI) * .5; p.pace = 1; p.walk = 1.2; p.sit = 0; if (h >= 1) { p.state = 'follow'; p.going = false; p.idle = 0; }
         } else if (p.state === 'ride') {
           this.seatPos(i, this.v); p.x = this.v.x; p.y = this.v.y; p.z = this.v.z; p.yaw = P.yaw; p.sit = Math.min(1, p.sit + dt * 5); p.pace = 0;
           const D = g.dragon.g; o.mat = this.mat.compose(this.v, D.quaternion, this.s.set(1, 1, 1)); o.sit = p.sit; o.lookY = Math.sin(T * .7 + p.seed) * .5; o.lookX = -.05; o.wag = .6; drawPet(pool, o);
@@ -99,7 +100,9 @@ export class Pets {
           continue;
         } else {
           const a = P.yaw + Math.PI + (i - 1) * .55, d = 1.6 + P.size * 1.9 + i * .5, tx = P.pos.x + Math.sin(a) * d, tz = P.pos.z + Math.cos(a) * d, dd = Math.hypot(tx - p.x, tz - p.z);
-          if (p.love > 0 || (hs < .5 && dd < 4.5)) { p.pace = lerp(p.pace, 0, 1 - Math.exp(-dt * 8)); p.idle = (p.idle || 0) + dt; if (p.idle > 1.5) p.sit = Math.min(1, p.sit + dt * 3); p.yaw = angLerp(p.yaw, Math.atan2(P.pos.x - p.x, P.pos.z - p.z), 1 - Math.exp(-dt * 3)); }
+          // a pet waits where it is, so the dragon can turn round and face it; it comes along once the dragon is a good way off
+          const pd = Math.hypot(P.pos.x - p.x, P.pos.z - p.z); if (pd > 9 + P.size * 3) p.going = true; else if (pd < d + 1.2) p.going = false;
+          if (p.love > 0 || !p.going) { p.pace = lerp(p.pace, 0, 1 - Math.exp(-dt * 8)); p.idle = (p.idle || 0) + dt; if (p.idle > 1.5) p.sit = Math.min(1, p.sit + dt * 3); p.yaw = angLerp(p.yaw, Math.atan2(P.pos.x - p.x, P.pos.z - p.z), 1 - Math.exp(-dt * 3)); }
           else { p.idle = 0; this.goTo(p, tx, tz, Math.max(3.5, dd * 1.6 + hs * .6), dt, .6); }
           p.y = flat(g, p.x, p.z);
         }

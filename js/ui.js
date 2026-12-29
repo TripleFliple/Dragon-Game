@@ -4,7 +4,7 @@
 import { TAU, clamp } from './core.js';
 import { PARTS, COLORS, BELLY, COLOR_NAMES, BIOMES, POWERS, STAGES, hexToHsl, hslToHex } from './config.js';
 import { partOf, totals, S, P } from './player.js';
-import { itemPic, petPic, EMPTY_ITEM, EMPTY_PET } from './icons.js';
+import { itemPic, petPic, BAG, EMPTY_ITEM, EMPTY_PET } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BN = Object.fromEntries(BIOMES.map(b => [b.id, b.name]));
@@ -41,7 +41,10 @@ export class UI {
     $('dAgain').addEventListener('click', () => { this.close('ovDead'); game.afterDeath(); });
     $('mini').addEventListener('click', () => this.openMap());
     // tap a picture on the panel: a small popup asks first, then the item is put down or the pet goes home
-    $('items').addEventListener('click', e => { const b = e.target.closest('[data-i]'); const i = b && P.carry[+b.dataset.i]; if (i && game.canPutDown()) this.askLet(itemPic(i), `Put down the ${i.name.toLowerCase()}?`, 'Put down', () => { if (P.carry.includes(i)) game.putDown(i); }); });
+    // the inventory button drops down everything carried, big and with names; touching the game folds it up again
+    $('bBag').addEventListener('click', () => this.toggleBag());
+    $('touch').addEventListener('pointerdown', () => this.toggleBag(false));
+    for (const box of ['items', 'bag']) $(box).addEventListener('click', e => { const b = e.target.closest('[data-i]'); const i = b && P.carry[+b.dataset.i]; if (i && game.canPutDown()) this.askLet(itemPic(i), `Put down the ${i.name.toLowerCase()}?`, 'Put down', () => { if (P.carry.includes(i)) game.putDown(i); }); });
     $('pals').addEventListener('click', e => { const b = e.target.closest('[data-p]'), p = b && game.pets.list.find(q => q.id === b.dataset.p); if (p && p.mine) this.askLet(petPic(p), `Let ${p.name} go home?`, 'Go home', () => { if (p.mine) game.pets.release(p); }); });
     // the little "let go?" popup: keeping is always the safe answer, also when tapping outside it
     $('letNo').addEventListener('click', () => this.close('ovLet'));
@@ -219,6 +222,7 @@ export class UI {
     ov.addEventListener('click', e => { if (outside && e.target === ov) this.close('ovMap'); outside = false; });
   }
 
+  toggleBag(on = $('bag').hidden) { $('bag').hidden = !on; $('bBag').setAttribute('aria-expanded', on); }
   askLet(pic, q, yes, fn) { this.letFn = fn; $('letPic').innerHTML = pic; $('letQ').textContent = q; $('letYes').textContent = yes; $('letNo').textContent = 'Keep'; this.open('ovLet'); }
   // the picture columns by the mini-map; redrawn only when something changes, so a tap never lands on a picture being swapped
   renderMine() {
@@ -226,6 +230,10 @@ export class UI {
     const ik = P.carry.map(i => i.name + (i.quest ? '!' : '')), pk = pets.map(p => p.id);
     const fill = (el, tiles, empty) => { while (tiles.length < 3) tiles.push(`<div class="slot empty">${empty}</div>`); $(el).innerHTML = tiles.join(''); };
     if (!this.mineKeys || ik.join('|') !== old[0].join('|')) fill('items', P.carry.map((i, k) => `<button class="slot${i.quest ? ' job' : ''}${k >= old[0].length ? ' pop' : ''}" data-i="${k}" title="${esc(i.name)}" aria-label="Put down ${esc(i.name)}">${itemPic(i)}</button>`), EMPTY_ITEM);
+    if (!this.mineKeys || ik.join('|') !== old[0].join('|')) {
+      $('bBag').innerHTML = `${BAG}<span>Inventory</span><b>${ik.length}</b><i></i>`; $('bBag').setAttribute('aria-label', `Inventory, ${ik.length} thing${ik.length === 1 ? '' : 's'}`);
+      $('bag').innerHTML = P.carry.map((i, k) => `<button class="thing${i.quest ? ' job' : ''}" data-i="${k}">${itemPic(i)}<span>${esc(i.name[0].toUpperCase() + i.name.slice(1))}</span></button>`).join('') || '<p>Nothing yet. Look for sparkling treasures!</p>';
+    }
     if (!this.mineKeys || pk.join('|') !== old[1].join('|')) fill('pals', pets.map(p => `<button class="slot${old[1].includes(p.id) ? '' : ' pop'}" data-p="${esc(p.id)}" title="${esc(p.name)}" aria-label="Let ${esc(p.name)} the ${p.kind} go home">${petPic(p)}</button>`), EMPTY_PET);
     this.mineKeys = [ik, pk];
   }

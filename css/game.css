@@ -57,7 +57,19 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 .slot.pop{animation:pop .35s ease-out}
 .slot:active:not(.empty){transform:scale(.88)}
 @keyframes pop{0%{transform:scale(.2)}70%{transform:scale(1.18)}100%{transform:scale(1)}}
-#here,#quest{grid-column:1/-1}
+#here,#quest,#bBag,#bag{grid-column:1/-1}
+#bBag{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;min-height:44px;padding:2px 10px;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 2px #2b214018;font-size:15px;font-weight:800;pointer-events:auto;touch-action:manipulation}
+#bBag svg{width:32px;height:32px;pointer-events:none}
+#bBag b{min-width:24px;border-radius:12px;background:var(--acc);color:#fff;padding:0 7px;font-size:14px;line-height:24px}
+#bBag i{width:0;height:0;border:7px solid transparent;border-top-color:var(--ink);border-bottom:0;transition:transform .15s}
+#bBag[aria-expanded=true] i{transform:rotate(180deg)}
+#bag{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px;width:100%;max-height:210px;overflow-y:auto;pointer-events:auto;touch-action:pan-y}
+#bag[hidden]{display:none}
+#bag p{grid-column:1/-1;margin:4px 0}
+.thing{display:grid;justify-items:center;align-content:start;gap:2px;padding:6px 3px;border-radius:12px;background:#fff;box-shadow:inset 0 0 0 2px #2b214018;font-size:12px;line-height:1.15;font-weight:700}
+.thing svg{width:48px;height:48px;pointer-events:none}
+.thing.job{box-shadow:inset 0 0 0 3px #ff7b39}
+.thing:active{transform:scale(.94)}
 #here{display:flex;flex-wrap:wrap;justify-content:center;gap:0 10px;max-width:240px}
 #comfort:empty,#alt:empty,#quest:empty{display:none}
 #comfort.harsh{color:#d23a2a}#comfort.comfy{color:#2e8b3e}
@@ -135,3 +147,7 @@ body.swapped #bBreath{right:auto;left:24px}
 /* short screens (phones held sideways): the panel stands beside the Breath button and messages move down, so nothing covers anything */
 @media (max-height:520px) and (orientation:landscape){body:not(.swapped) #where{right:calc(112px + env(safe-area-inset-right))}#toast{top:auto;bottom:calc(14px + env(safe-area-inset-bottom));max-width:330px;font-size:15px}}
 @media (max-width:560px) and (orientation:portrait){#toast{top:50%}}
+/* the open inventory stands beside the panel on phones, so it never reaches the buttons */
+@media (max-height:520px) and (orientation:landscape){#where{top:calc(54px + env(safe-area-inset-top));padding:5px}#items,#pals,.slot{width:34px}.slot{height:34px}#items,#pals{max-height:110px}#bBag{min-height:36px}#bBag svg{width:26px;height:26px}}
+@media (max-height:520px) and (orientation:landscape),(max-width:560px) and (orientation:portrait){#where #bag:not([hidden]){position:absolute;top:0;right:calc(100% + 6px);width:226px;max-height:calc(100vh - 160px);background:#fffaf0f2;border-radius:18px;padding:8px}}
+@media (max-width:560px) and (orientation:portrait){#bBag{max-width:140px;font-size:13px;gap:4px;padding:2px 6px}#bBag svg{width:26px;height:26px}#where #bag:not([hidden]){top:48px;width:min(190px,calc(100vw - 180px));max-height:300px}#toast{top:auto;bottom:calc(216px + env(safe-area-inset-bottom))}}

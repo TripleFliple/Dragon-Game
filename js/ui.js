@@ -4,7 +4,7 @@
 import { TAU, clamp } from './core.js';
 import { PARTS, COLORS, BELLY, COLOR_NAMES, BIOMES, POWERS, STAGES, hexToHsl, hslToHex } from './config.js';
 import { partOf, totals, S, P } from './player.js';
-import { itemPic, petPic, BAG, PAW, EMPTY_ITEM, EMPTY_PET } from './icons.js';
+import { itemPic, petPic, BAG, EMPTY_ITEM, EMPTY_PET } from './icons.js';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BN = Object.fromEntries(BIOMES.map(b => [b.id, b.name]));
@@ -35,14 +35,15 @@ export class UI {
     $('mSwap').addEventListener('click', () => { game.save.swap = !game.save.swap; document.body.classList.toggle('swapped', game.save.swap); game.saveNow && game.saveNow(); this.openMenu(); });
     $('mNewWorld').addEventListener('click', () => { this.close('ovMenu'); game.newWorld(); });
     $('mNewEgg').addEventListener('click', () => { this.close('ovMenu'); game.startCustomizer(); });
-    $('bNest').addEventListener('click', () => this.open('ovNest'));
+    $('bNest').addEventListener('click', () => { this.close('ovMenu'); this.open('ovNest'); });
     $('nNo').addEventListener('click', () => this.close('ovNest'));
     $('nYes').addEventListener('click', () => { this.close('ovNest'); game.giveUp(); });
     $('dAgain').addEventListener('click', () => { this.close('ovDead'); game.afterDeath(); });
     $('mini').addEventListener('click', () => this.openMap());
     // tap a picture on the panel: a small popup asks first, then the item is put down or the pet goes home
-    // the button on the panel folds the pictures of things and pets away, and opens them again (remembered)
-    $('bBag').addEventListener('click', () => { game.save.mineShut = !game.save.mineShut; this.foldMine(); game.saveNow(); });
+    // the button on the panel folds the pictures of things and pets away, and opens them again (folded at first, then remembered)
+    $('bBag').addEventListener('click', () => { game.save.mineOpen = !game.save.mineOpen; this.foldMine(); game.saveNow(); });
+    $('bBag').innerHTML = BAG + '<small>Bag</small>'; $('bBag').setAttribute('aria-label', 'Your things and pets: show or hide');
     this.foldMine();
     $('items').addEventListener('click', e => { const b = e.target.closest('[data-i]'); const i = b && P.carry[+b.dataset.i]; if (i && game.canPutDown()) this.askLet(itemPic(i), `Put down the ${i.name.toLowerCase()}?`, 'Put down', () => { if (P.carry.includes(i)) game.putDown(i); }); });
     $('pals').addEventListener('click', e => { const b = e.target.closest('[data-p]'), p = b && game.pets.list.find(q => q.id === b.dataset.p); if (p && p.mine) this.askLet(petPic(p), `Let ${p.name} go home?`, 'Go home', () => { if (p.mine) game.pets.release(p); }); });
@@ -222,7 +223,7 @@ export class UI {
     ov.addEventListener('click', e => { if (outside && e.target === ov) this.close('ovMap'); outside = false; });
   }
 
-  foldMine() { const shut = !!this.g.save.mineShut; $('mine').hidden = shut; $('bBag').setAttribute('aria-expanded', !shut); }
+  foldMine() { const shut = !this.g.save.mineOpen; $('mine').hidden = shut; $('bBag').setAttribute('aria-expanded', !shut); }
   askLet(pic, q, yes, fn) { this.letFn = fn; $('letPic').innerHTML = pic; $('letQ').textContent = q; $('letYes').textContent = yes; $('letNo').textContent = 'Keep'; this.open('ovLet'); }
   // the pictures on the mini-map panel; redrawn only when something changes, so a tap never lands on a picture being swapped
   renderMine() {
@@ -230,9 +231,6 @@ export class UI {
     const ik = P.carry.map(i => i.name + (i.quest ? '!' : '')), pk = pets.map(p => p.id);
     const fill = (el, tiles, empty) => { while (tiles.length < 3) tiles.push(`<div class="slot empty">${empty}</div>`); $(el).innerHTML = tiles.join(''); };
     if (!this.mineKeys || ik.join('|') !== old[0].join('|')) fill('items', P.carry.map((i, k) => `<button class="slot${i.quest ? ' job' : ''}${k >= old[0].length ? ' pop' : ''}" data-i="${k}" title="${esc(i.name)}" aria-label="Put down ${esc(i.name)}">${itemPic(i)}</button>`), EMPTY_ITEM);
-    if (!this.mineKeys || ik.length !== old[0].length || pk.length !== old[1].length) {
-      $('bBag').innerHTML = `${BAG}<b>${ik.length}</b>${PAW}<b>${pk.length}</b><i></i>`; $('bBag').setAttribute('aria-label', `Your things (${ik.length}) and pets (${pk.length}): show or hide`);
-    }
     if (!this.mineKeys || pk.join('|') !== old[1].join('|')) fill('pals', pets.map(p => `<button class="slot${old[1].includes(p.id) ? '' : ' pop'}" data-p="${esc(p.id)}" title="${esc(p.name)}" aria-label="Let ${esc(p.name)} the ${p.kind} go home">${petPic(p)}</button>`), EMPTY_PET);
     this.mineKeys = [ik, pk];
   }
@@ -251,7 +249,8 @@ export class UI {
       const k = clamp((35 - S.food) / 35, 0, 1), row = $('mFood').closest('.m'); row.classList.toggle('hungry', k > 0);
       if (k > 0) row.style.setProperty('--beat', (1.25 - .75 * k).toFixed(2) + 's');
     } $('mHealth').style.width = Math.max(0, S.health) + '%';
-    $('mGrow').style.width = (S.stage >= 2 ? 100 : Math.min(100, S.growth)) + '%'; $('stage').textContent = STAGES[S.stage].name;
+    $('mGrow').style.width = (S.stage >= 2 ? 100 : Math.min(100, S.growth)) + '%'; $('stage').textContent = STAGES[S.stage].name; $('growRow').style.display = S.stage >= 2 ? 'none' : '';
+    $('mFood').closest('.m').classList.toggle('full', S.food > 60); $('mHealth').closest('.m').classList.toggle('full', S.health > 60);      // fainter while all is well
     const under = S.oxy < A.oxy - .01; $('oxyRow').style.display = under ? '' : 'none'; $('mOxy').style.width = S.oxy / A.oxy * 100 + '%';
     if (under) { // default blue, slowly turning red over the last quarter of air; a gentle white pulse while underwater
       const f = S.oxy / A.oxy, r = f < .25 ? 1 - f / .25 : 0, base = [127 + (235 - 127) * r, 224 + (64 - 224) * r, 255 + (64 - 255) * r];
@@ -261,9 +260,13 @@ export class UI {
     this.renderMine();
     const b = P.mode === 'swim' ? (g.world.biomeAt(P.pos.x, P.pos.z) === 'lake' ? 'lake' : 'ocean') : g.curBiome, cf = g.player.comfort(b);
     const town = g.world.settlementAt(P.pos.x, P.pos.z, 10);
-    $('biome').textContent = town ? town.name : BN[b];
-    const ce = $('comfort'); ce.className = cf; ce.textContent = cf === 'comfy' ? '😊 Comfy here' : cf === 'harsh' ? (['tundra', 'glacier', 'taiga', 'alpine'].includes(b) ? '🥶 Too cold: hungry fast' : b === 'ocean' || b === 'lake' || b === 'swamp' ? '💧 Soggy: hungry fast' : '🥵 Too hot: hungry fast') : '';
-    $('alt').textContent = P.mode === 'air' && A.canFly ? `Height ${Math.round(P.pos.y)}` : '';
+    // where you are shows for a few seconds when it changes; bad weather for this skin stays as a little face beside the food bar
+    const cold = ['tundra', 'glacier', 'taiga', 'alpine'].includes(b), wet = b === 'ocean' || b === 'lake' || b === 'swamp', harsh = cf === 'harsh';
+    $('comfort').textContent = harsh ? (cold ? '🥶' : wet ? '💧' : '🥵') : '';
+    const here = (town ? town.name : BN[b]) + (harsh ? (cold ? ': too cold, hungry fast' : wet ? ': soggy, hungry fast' : ': too hot, hungry fast') : cf === 'comfy' ? ' 😊' : '');
+    if (here !== this.hereWas) { this.hereWas = here; this.hereT = 4; $('here').textContent = here; }
+    this.hereT -= .1; $('here').classList.toggle('show', this.hereT > 0); $('info').style.display = c ? 'none' : '';
+    $('alt').textContent = P.mode === 'air' && A.canFly ? `↑ ${Math.round(P.pos.y)}` : '';
     $('quest').textContent = g.questLine();
     const gt = P.mode === 'climb' ? null : g.findTarget(), gb = $('bGrab');
     gb.textContent = gt ? gt.label : 'Grab'; gb.classList.toggle('ready', !!gt);

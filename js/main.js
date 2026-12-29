@@ -424,15 +424,17 @@ const goalArrow = (() => {
   const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.BackSide })); hull.scale.setScalar(1.07); g.add(hull); // black outline
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#000000' })));
   sc.add(g);
-  const d = new THREE.Vector3(), fwd = new THREE.Vector3(0, 0, -1), iq = new THREE.Quaternion(), tq = new THREE.Quaternion();
+  const d = new THREE.Vector3(), fwd = new THREE.Vector3(0, 0, -1), iq = new THREE.Quaternion(), tq = new THREE.Quaternion(), info = document.getElementById('info');
+  let top = 4, wait = 0;
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
     d.set(t.x - P.pos.x, t.y - P.pos.y, t.z - P.pos.z); if (d.lengthSq() < 1) return;
     d.normalize().applyQuaternion(iq.copy(cam.quaternion).invert());       // into the camera's view
     tq.setFromUnitVectors(fwd, d); g.quaternion.slerp(tq, .25);
-    const W = renderer.domElement.clientWidth, S = Math.min(120, W * .16);
+    const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
+    if (--wait < 0) { wait = 20; const b = info.getBoundingClientRect(); top = b.height ? b.bottom + 2 : 4; } // sits just under the job line
     renderer.autoClear = false; renderer.clearDepth();
-    renderer.setViewport((W - S) / 2, renderer.domElement.clientHeight - S - 4, S, S); renderer.setScissor((W - S) / 2, renderer.domElement.clientHeight - S - 4, S, S); renderer.setScissorTest(true);
+    renderer.setViewport((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissor((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissorTest(true);
     renderer.render(sc, ac);
     renderer.setScissorTest(false); renderer.setViewport(0, 0, W, renderer.domElement.clientHeight); renderer.autoClear = true;
   } };

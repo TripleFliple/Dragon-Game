@@ -649,11 +649,11 @@ function frame(now) {
     if (!game.paused) { fx.update(dt, pxScale); weather.update(dt, cam, game.T, pxScale); }
     ui.update(dt);
     if ((game.townT = (game.townT || 0) - dt) <= 0 && game.townMeshes) { game.townT = .4; const far = scene.fog.far * 1.05; for (const t of game.townMeshes) t.m.visible = t.c.distanceTo(cam.position) < far + t.r; } // towns hidden in the fog are not drawn
-    renderer.render(scene, cam);
-    goalArrow.draw();
-    // keep frame rate smooth: lower resolution a little if the device struggles
+    // keep frame rate smooth: lower resolution a little if the device struggles (before drawing: changing it wipes the picture)
     perfSum += dt; perfN++; perfT += dt;
     if (perfT > 2) { const avg = perfSum / perfN; const maxPr = Math.min(window.devicePixelRatio || 1, Q.pixelRatio); if (avg > 1 / 40 && pr > .6) { pr = Math.max(.6, pr - .1); renderer.setPixelRatio(pr); } else if (avg < 1 / 57 && pr < maxPr) { pr = Math.min(maxPr, pr + .05); renderer.setPixelRatio(pr); } perfT = perfSum = perfN = 0; }
+    renderer.render(scene, cam);
+    goalArrow.draw();
   }
   input.endFrame();
 }

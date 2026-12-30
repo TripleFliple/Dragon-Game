@@ -407,22 +407,36 @@ game.goal = () => jobGoal() || game.tip || null;      // a secret a dragon told 
 const jobGoal = () => {
   const c = game.contest;
   if (c && c.kind === 'race' && c.route && !c.done && c.myIdx < c.route.length) { const p = c.route[c.myIdx]; return { x: p.x, y: p.y, z: p.z }; }
-  const q = save.quest, w = game.world, at = (x, z, y) => ({ x, z, y: y !== undefined ? y : Math.max(w.heightAt(x, z), w.waterAt(x, z)) + 4 });
+  const q = save.quest, w = game.world, at = (x, z, y) => ({ x, z, y: y !== undefined ? y : Math.max(w.heightAt(x, z), w.waterAt(x, z)) });
+  const town = s => at(s.x, s.z, s.kind === 'sky' ? s.y : undefined);   // the middle of the town, on its own ground (sky towns: up on the island)
   if (q) {
     if (q.type === 'hunt' && q.have < q.need) return null;
     if (q.type === 'ride') return at(q.tx, q.tz);
     const home = game.questHome();
-    if (questDone(q)) return at(home.x, home.z);
+    if (questDone(q)) { const h = questPerson(q, home); return h ? at(h.x, h.z, h.y + 1.2) : town(home); }
     if (q.type === 'beacon' && home.beacon) return at(home.beacon.x, home.beacon.z, home.beacon.y);
     if (q.x !== undefined) return at(q.x, q.z, q.y);
-    return at(home.x, home.z);
+    return town(home);
   }
   if (save.bag) return at(save.bag.x, save.bag.z, save.bag.y);
   return null;
 };
-// a white 3D arrow at the top of the screen pointing at the goal (also up or down)
+// who to tell when a job is done: the villager who gave it, once their town is close enough for people to be moving about
+const questPerson = (q, home) => {
+  if (!humans || Math.hypot(home.x - P.pos.x, home.z - P.pos.z) > home.r + 90) return null;
+  let best = null, bd = 1e9;
+  for (const h of humans.list) {
+    if (h.boat || h === humans.rider || !h.s || h.s.name !== home.name) continue;
+    const d = Math.hypot(h.x - P.pos.x, h.z - P.pos.z); if (d > 190) continue;   // people farther off stand still and have no height yet
+    if (h.id === q.giver) return h;
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best;
+};
+// A white 3D arrow at the top of the screen. It points from its own place on the screen straight at the spot
+// where the goal is seen; a goal behind the camera makes it point to the side to turn to.
 const goalArrow = (() => {
-  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(30, 1, .1, 20); ac.position.set(0, 1.6, 5.2); ac.lookAt(0, 0, 0);
+  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(30, 1, .1, 20); ac.position.set(0, 0, 5.2);
   sc.add(new THREE.HemisphereLight('#ffffff', '#8a8a9a', .75)); const dl = new THREE.DirectionalLight('#ffffff', .55); dl.position.set(1, 3, 2); sc.add(dl);
   const shape = new THREE.Shape(); // arrow outline pointing along +Y
   [[0, 1], [.55, .25], [.2, .25], [.2, -1], [-.2, -1], [-.2, .25], [-.55, .25]].forEach(([x, y], i) => i ? shape.lineTo(x, y) : shape.moveTo(x, y)); shape.closePath();
@@ -433,15 +447,20 @@ const goalArrow = (() => {
   const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.BackSide })); hull.scale.setScalar(1.07); g.add(hull); // black outline
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#000000' })));
   sc.add(g);
-  const d = new THREE.Vector3(), fwd = new THREE.Vector3(0, 0, -1), iq = new THREE.Quaternion(), tq = new THREE.Quaternion(), info = document.getElementById('info');
+  const d = new THREE.Vector3(), nx = new THREE.Vector3(), ny = new THREE.Vector3(), nz = new THREE.Vector3(), mt = new THREE.Matrix4(), tq = new THREE.Quaternion(), info = document.getElementById('info');
   let top = 4, wait = 0;
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
-    d.set(t.x - P.pos.x, t.y - P.pos.y, t.z - P.pos.z); if (d.lengthSq() < 1) return;
-    d.normalize().applyQuaternion(iq.copy(cam.quaternion).invert());       // into the camera's view
-    tq.setFromUnitVectors(fwd, d); g.quaternion.slerp(tq, .25);
     const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
     if (--wait < 0) { wait = 20; const b = info.getBoundingClientRect(); top = b.height ? b.bottom + 2 : 4; } // sits just under the job line
+    cam.updateMatrixWorld(); d.set(t.x, t.y, t.z).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it
+    const H = renderer.domElement.clientHeight, dist = d.length() || 1, ty = (1 - 2 * (top + S / 2) / H) * Math.tan(cam.fov * Math.PI / 360), front = -d.z / dist;
+    let sx = d.x, sy = d.y - ty * Math.abs(d.z);                                                  // on the screen: from the arrow to the goal
+    if (d.z > 0) { sx = (d.x < 0 ? -1 : 1) * Math.hypot(d.x, d.z); sy = d.y; }                     // behind the camera: turn this way
+    const sl = Math.hypot(sx, sy) || 1e-6, lean = front > 0 ? front * (.7 + .6 * (1 - Math.min(1, sl / dist / .12))) : front * .5; // tips into the screen, most when the goal is right behind the arrow
+    nz.set(-sx / sl * Math.cos(lean), -sy / sl * Math.cos(lean), Math.sin(lean));                  // the arrow's tip is along -nz
+    ny.set(0, 0, 1).addScaledVector(nz, -nz.z).normalize(); nx.crossVectors(ny, nz);               // its flat side faces the player
+    g.quaternion.slerp(tq.setFromRotationMatrix(mt.makeBasis(nx, ny, nz)), .25);
     renderer.autoClear = false; renderer.clearDepth();
     renderer.setViewport((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissor((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissorTest(true);
     renderer.render(sc, ac);

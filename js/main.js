@@ -433,11 +433,12 @@ const questPerson = (q, home) => {
   }
   return best;
 };
-// A white 3D arrow at the top of the screen. Far from the goal it only shows the general direction, swaying slowly to
-// either side of it; the sway narrows on the way there, and up close it points from its own place on the screen straight
-// at the spot where the goal is seen (race rings: always exact). A goal behind the camera makes it point to the side to turn to.
+// A white 3D arrow at the top of the screen. Far from the goal it lies level like a compass needle and shows only which way
+// to head (tip up the screen = straight ahead), however high or low the goal is. On the way in it tips over smoothly, until
+// it points from its own place on the screen straight at the spot where the goal is seen (race rings: always like that).
+// A close goal behind the camera makes it point to the side to turn to.
 const goalArrow = (() => {
-  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(30, 1, .1, 20); ac.position.set(0, 0, 5.2);
+  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(46, 1, .1, 20); ac.position.set(0, 0, 3.4);
   sc.add(new THREE.HemisphereLight('#ffffff', '#8a8a9a', .75)); const dl = new THREE.DirectionalLight('#ffffff', .55); dl.position.set(1, 3, 2); sc.add(dl);
   const shape = new THREE.Shape(); // arrow outline pointing along +Y
   [[0, 1], [.55, .25], [.2, .25], [.2, -1], [-.2, -1], [-.2, .25], [-.55, .25]].forEach(([x, y], i) => i ? shape.lineTo(x, y) : shape.moveTo(x, y)); shape.closePath();
@@ -450,14 +451,14 @@ const goalArrow = (() => {
   sc.add(g);
   const d = new THREE.Vector3(), nx = new THREE.Vector3(), ny = new THREE.Vector3(), nz = new THREE.Vector3(), mt = new THREE.Matrix4(), tq = new THREE.Quaternion(), info = document.getElementById('info');
   let top = 4, wait = 0, side = 1;
-  const ROUGH = .3, EXACT = 60, FAR = 500;   // widest sway (radians), exact within this many metres, widest from here on
+  const EXACT = 50, LEVEL = 220, TILT = .65;   // points right at the goal within EXACT metres, level beyond LEVEL; TILT: how far from above the level arrow is seen
+  const lq = new THREE.Quaternion(), yq = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), UP = new THREE.Vector3(0, 1, 0), HALF = new THREE.Quaternion(0, 0, 1, 0);
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
     const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
     if (--wait < 0) { wait = 20; const b = info.getBoundingClientRect(); top = b.height ? b.bottom + 2 : 4; } // sits just under the job line
     const gx = t.x - P.pos.x, gz = t.z - P.pos.z, racing = game.contest && game.contest.kind === 'race';
-    const sway = racing ? 0 : ROUGH * clamp((Math.hypot(gx, gz) - EXACT) / (FAR - EXACT), 0, 1) * (.65 * Math.sin(game.T * .45) + .35 * Math.sin(game.T * .83 + 1)), sc0 = Math.cos(sway), ss0 = Math.sin(sway);
-    cam.updateMatrixWorld(); d.set(P.pos.x + gx * sc0 + gz * ss0, t.y, P.pos.z + gz * sc0 - gx * ss0).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it
+    cam.updateMatrixWorld(); d.set(t.x, t.y, t.z).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it
     const H = renderer.domElement.clientHeight, dist = d.length() || 1, ty = (1 - 2 * (top + S / 2) / H) * Math.tan(cam.fov * Math.PI / 360), front = -d.z / dist;
     let sx = d.x, sy = d.y - ty * Math.abs(d.z);                                                  // on the screen: from the arrow to the goal
     if (d.z <= 0) side = d.x < 0 ? -1 : 1;
@@ -465,7 +466,13 @@ const goalArrow = (() => {
     const sl = Math.hypot(sx, sy) || 1e-6, lean = front > 0 ? front * (.7 + .6 * (1 - Math.min(1, sl / dist / .12))) : front * .5; // tips into the screen, most when the goal is right behind the arrow
     nz.set(-sx / sl * Math.cos(lean), -sy / sl * Math.cos(lean), Math.sin(lean));                  // the arrow's tip is along -nz
     ny.set(0, 0, 1).addScaledVector(nz, -nz.z).normalize(); nx.crossVectors(ny, nz);               // its flat side faces the player
-    g.quaternion.slerp(tq.setFromRotationMatrix(mt.makeBasis(nx, ny, nz)), .25);
+    tq.setFromRotationMatrix(mt.makeBasis(nx, ny, nz));
+    const far = racing ? 0 : smooth(EXACT, LEVEL, Math.hypot(gx, gz));
+    if (far > 0) lq.copy(tilt).multiply(yq.setFromAxisAngle(UP, Math.atan2(gx, gz) - game.camYaw));   // level: just the heading, as seen from behind the dragon
+    // both faces look the same, so show the one that lets the arrow tip nose first instead of swinging round sideways
+    const ref = far > 0 ? lq : g.quaternion; if (Math.abs(tq.dot(ref)) < Math.abs(yq.copy(tq).multiply(HALF).dot(ref))) tq.copy(yq);
+    if (far > 0) tq.slerp(lq, far);
+    g.quaternion.slerp(tq, .25);
     renderer.autoClear = false; renderer.clearDepth();
     renderer.setViewport((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissor((W - S) / 2, renderer.domElement.clientHeight - S - top, S, S); renderer.setScissorTest(true);
     renderer.render(sc, ac);

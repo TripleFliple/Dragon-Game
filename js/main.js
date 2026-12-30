@@ -434,25 +434,28 @@ const questPerson = (q, home) => {
   return best;
 };
 // A white 3D arrow at the top of the screen. Far from the goal it lies level like a compass needle and shows only which way
-// to head (tip up the screen = straight ahead), however high or low the goal is. On the way in it tips over smoothly, until
+// to head (seen from a little above, like an arrow painted on the ground), however high or low the goal is. On the way in it tips over smoothly, until
 // it points from its own place on the screen straight at the spot where the goal is seen (race rings: always like that).
 // A close goal behind the camera makes it point to the side to turn to.
 const goalArrow = (() => {
-  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(46, 1, .1, 20); ac.position.set(0, 0, 3.4);
+  const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(60, 1, .1, 20); ac.position.set(0, 0, 2.5);
   sc.add(new THREE.HemisphereLight('#ffffff', '#8a8a9a', .75)); const dl = new THREE.DirectionalLight('#ffffff', .55); dl.position.set(1, 3, 2); sc.add(dl);
   const shape = new THREE.Shape(); // arrow outline pointing along +Y
   [[0, 1], [.55, .25], [.2, .25], [.2, -1], [-.2, -1], [-.2, .25], [-.55, .25]].forEach(([x, y], i) => i ? shape.lineTo(x, y) : shape.moveTo(x, y)); shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: .3, bevelEnabled: true, bevelThickness: .04, bevelSize: .04, bevelSegments: 1 }); geo.translate(0, 0, -.15);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: .18, bevelEnabled: true, bevelThickness: .04, bevelSize: .04, bevelSegments: 1 }); geo.translate(0, 0, -.09);
   geo.rotateX(-Math.PI / 2); // now points along -Z (forward)
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#555555' })));
+  g.add(new THREE.Mesh(geo, [new THREE.MeshLambertMaterial({ color: '#ffffff', emissive: '#555555' }), new THREE.MeshLambertMaterial({ color: '#aab4c8', emissive: '#3c4048' })]));   // darker edges, so you can see which way it lies
   const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.BackSide })); hull.scale.setScalar(1.07); g.add(hull); // black outline
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#000000' })));
   sc.add(g);
+  // a see-through compass ring that always lies level, like the ground: the arrow rests in it from afar and dips or rises out of it close by
+  const ring = new THREE.Group(), flat = (a, b, color, opacity, y) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; ring.add(m); };
+  flat(0, 1.12, '#1d2a44', .22, -.12); flat(1.08, 1.2, '#ffffff', .8, -.12); sc.add(ring);
   const d = new THREE.Vector3(), nx = new THREE.Vector3(), ny = new THREE.Vector3(), nz = new THREE.Vector3(), mt = new THREE.Matrix4(), tq = new THREE.Quaternion(), info = document.getElementById('info');
   let top = 4, wait = 0, side = 1;
-  const EXACT = 50, LEVEL = 220, TILT = .65;   // points right at the goal within EXACT metres, level beyond LEVEL; TILT: how far from above the level arrow is seen
-  const lq = new THREE.Quaternion(), yq = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), UP = new THREE.Vector3(0, 1, 0), HALF = new THREE.Quaternion(0, 0, 1, 0);
+  const EXACT = 50, LEVEL = 220, TILT = .42;   // points right at the goal within EXACT metres, level beyond LEVEL; TILT: how far from above the level arrow is seen
+  const lq = new THREE.Quaternion(), yq = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), UP = new THREE.Vector3(0, 1, 0), HALF = new THREE.Quaternion(0, 0, 1, 0); ring.quaternion.copy(tilt);
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
     const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
@@ -467,7 +470,7 @@ const goalArrow = (() => {
     nz.set(-sx / sl * Math.cos(lean), -sy / sl * Math.cos(lean), Math.sin(lean));                  // the arrow's tip is along -nz
     ny.set(0, 0, 1).addScaledVector(nz, -nz.z).normalize(); nx.crossVectors(ny, nz);               // its flat side faces the player
     tq.setFromRotationMatrix(mt.makeBasis(nx, ny, nz));
-    const far = racing ? 0 : smooth(EXACT, LEVEL, Math.hypot(gx, gz));
+    const far = racing ? 0 : smooth(0, 1, smooth(EXACT, LEVEL, Math.hypot(gx, gz)));   // eased twice: soft at both ends, brisk where the arrow is seen end-on
     if (far > 0) lq.copy(tilt).multiply(yq.setFromAxisAngle(UP, Math.atan2(gx, gz) - game.camYaw));   // level: just the heading, as seen from behind the dragon
     // both faces look the same, so show the one that lets the arrow tip nose first instead of swinging round sideways
     const ref = far > 0 ? lq : g.quaternion; if (Math.abs(tq.dot(ref)) < Math.abs(yq.copy(tq).multiply(HALF).dot(ref))) tq.copy(yq);

@@ -433,8 +433,9 @@ const questPerson = (q, home) => {
   }
   return best;
 };
-// A white 3D arrow at the top of the screen. It points from its own place on the screen straight at the spot
-// where the goal is seen; a goal behind the camera makes it point to the side to turn to.
+// A white 3D arrow at the top of the screen. Far from the goal it only shows the general direction, swaying slowly to
+// either side of it; the sway narrows on the way there, and up close it points from its own place on the screen straight
+// at the spot where the goal is seen (race rings: always exact). A goal behind the camera makes it point to the side to turn to.
 const goalArrow = (() => {
   const sc = new THREE.Scene(), ac = new THREE.PerspectiveCamera(30, 1, .1, 20); ac.position.set(0, 0, 5.2);
   sc.add(new THREE.HemisphereLight('#ffffff', '#8a8a9a', .75)); const dl = new THREE.DirectionalLight('#ffffff', .55); dl.position.set(1, 3, 2); sc.add(dl);
@@ -448,15 +449,19 @@ const goalArrow = (() => {
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#000000' })));
   sc.add(g);
   const d = new THREE.Vector3(), nx = new THREE.Vector3(), ny = new THREE.Vector3(), nz = new THREE.Vector3(), mt = new THREE.Matrix4(), tq = new THREE.Quaternion(), info = document.getElementById('info');
-  let top = 4, wait = 0;
+  let top = 4, wait = 0, side = 1;
+  const ROUGH = .3, EXACT = 60, FAR = 500;   // widest sway (radians), exact within this many metres, widest from here on
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
     const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
     if (--wait < 0) { wait = 20; const b = info.getBoundingClientRect(); top = b.height ? b.bottom + 2 : 4; } // sits just under the job line
-    cam.updateMatrixWorld(); d.set(t.x, t.y, t.z).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it
+    const gx = t.x - P.pos.x, gz = t.z - P.pos.z, racing = game.contest && game.contest.kind === 'race';
+    const sway = racing ? 0 : ROUGH * clamp((Math.hypot(gx, gz) - EXACT) / (FAR - EXACT), 0, 1) * (.65 * Math.sin(game.T * .45) + .35 * Math.sin(game.T * .83 + 1)), sc0 = Math.cos(sway), ss0 = Math.sin(sway);
+    cam.updateMatrixWorld(); d.set(P.pos.x + gx * sc0 + gz * ss0, t.y, P.pos.z + gz * sc0 - gx * ss0).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it
     const H = renderer.domElement.clientHeight, dist = d.length() || 1, ty = (1 - 2 * (top + S / 2) / H) * Math.tan(cam.fov * Math.PI / 360), front = -d.z / dist;
     let sx = d.x, sy = d.y - ty * Math.abs(d.z);                                                  // on the screen: from the arrow to the goal
-    if (d.z > 0) { sx = (d.x < 0 ? -1 : 1) * Math.hypot(d.x, d.z); sy = d.y; }                     // behind the camera: turn this way
+    if (d.z <= 0) side = d.x < 0 ? -1 : 1;
+    else { if (Math.abs(d.x) > d.z * .4) side = d.x < 0 ? -1 : 1; sx = side * Math.hypot(d.x, d.z); sy = d.y; }                     // behind the camera: turn this way
     const sl = Math.hypot(sx, sy) || 1e-6, lean = front > 0 ? front * (.7 + .6 * (1 - Math.min(1, sl / dist / .12))) : front * .5; // tips into the screen, most when the goal is right behind the arrow
     nz.set(-sx / sl * Math.cos(lean), -sy / sl * Math.cos(lean), Math.sin(lean));                  // the arrow's tip is along -nz
     ny.set(0, 0, 1).addScaledVector(nz, -nz.z).normalize(); nx.crossVectors(ny, nz);               // its flat side faces the player

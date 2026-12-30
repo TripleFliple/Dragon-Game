@@ -449,16 +449,13 @@ const goalArrow = (() => {
   const hull = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#000000', side: THREE.BackSide })); hull.scale.setScalar(1.07); g.add(hull); // black outline
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 20), new THREE.LineBasicMaterial({ color: '#000000' })));
   sc.add(g);
-  // a see-through compass ring that always lies level, like the ground: the arrow rests in it from afar and dips or rises out of it close by
-  const ring = new THREE.Group(), flat = (a, b, color, opacity, y) => { const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 48), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; ring.add(m); };
-  flat(0, 1.12, '#1d2a44', .22, -.12); flat(1.08, 1.2, '#ffffff', .8, -.12); sc.add(ring);
   const d = new THREE.Vector3(), nx = new THREE.Vector3(), ny = new THREE.Vector3(), nz = new THREE.Vector3(), mt = new THREE.Matrix4(), tq = new THREE.Quaternion(), info = document.getElementById('info');
   let top = 4, wait = 0, side = 1;
   const EXACT = 50, LEVEL = 220, TILT = .42;   // points right at the goal within EXACT metres, level beyond LEVEL; TILT: how far from above the level arrow is seen
-  const lq = new THREE.Quaternion(), yq = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), UP = new THREE.Vector3(0, 1, 0), HALF = new THREE.Quaternion(0, 0, 1, 0); ring.quaternion.copy(tilt);
+  const lq = new THREE.Quaternion(), yq = new THREE.Quaternion(), tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), TILT), UP = new THREE.Vector3(0, 1, 0), HALF = new THREE.Quaternion(0, 0, 1, 0);
   return { draw() {
     const t = game.phase === 'game' && !game.paused && game.goal && game.goal(); if (!t) return;
-    const W = renderer.domElement.clientWidth, S = Math.min(92, W * .16);
+    const W = renderer.domElement.clientWidth, S = Math.min(70, W * .12);
     if (--wait < 0) { wait = 20; const b = info.getBoundingClientRect(); top = b.height ? b.bottom + 2 : 4; } // sits just under the job line
     const gx = t.x - P.pos.x, gz = t.z - P.pos.z, racing = game.contest && game.contest.kind === 'race';
     cam.updateMatrixWorld(); d.set(t.x, t.y, t.z).applyMatrix4(cam.matrixWorldInverse);          // the goal as the camera sees it

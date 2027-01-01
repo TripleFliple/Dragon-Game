@@ -89,6 +89,7 @@ body.swapped #bBreath{right:auto;left:24px}
 .ab{position:absolute;border-radius:50%;pointer-events:auto;font-weight:800;color:#fff;touch-action:none;box-shadow:inset 0 0 0 2px #ffffff8c;display:grid;place-items:center;font-size:15px;text-shadow:0 1px 3px #000c,0 0 2px #0008}
 #bJump{width:108px;height:108px;right:0;bottom:0;background:#ff7b3966;font-size:18px}
 #bJump.held{background:#ff5a14b0}
+#hurt{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .45s;box-shadow:inset 0 0 120px 30px #e0242499}#hurt.on{opacity:1;transition:none}
 #bGrab{width:74px;height:74px;right:118px;bottom:4px;background:#2f9e5e40;opacity:.7}
 #bGrab.ready{box-shadow:inset 0 0 0 3px #fff;background:#22b45e99;opacity:1}
 #bBreath:active{background:#e2463fb0}

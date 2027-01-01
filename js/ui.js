@@ -270,7 +270,8 @@ export class UI {
     $('quest').textContent = g.questLine();
     const gt = g.inside ? g.inside.aim : g.target, gb = $('bGrab');
     gb.textContent = gt ? gt.label : 'Grab'; gb.classList.toggle('ready', !!gt);
-    { const jl = P.mode === 'swim' ? 'Swim' : P.mode === 'air' && A.canFly ? 'Fly' : 'Jump', js = $('bJump').firstElementChild; if (js.textContent !== jl) js.textContent = jl; }
+    { const jl = P.mode === 'swim' ? 'Swim' : P.mode === 'air' && A.canGlide ? (!P.wings ? 'Wings' : A.canFly ? 'Fly' : 'Glide') : 'Jump', js = $('bJump').firstElementChild; if (js.textContent !== jl) js.textContent = jl; }
+    $('hurt').classList.toggle('on', g.T < (g.hurtT || 0));
     $('bPower').style.display = (g.save.powers || []).length > 1 ? '' : 'none';
     $('bBreath').textContent = (g.save.power || 'puff') === 'puff' ? 'Breath' : POWERS[g.save.power].name;
     if (this.mapImg) this.drawMap($('mini'), P.pos.x, P.pos.z, 520, false);

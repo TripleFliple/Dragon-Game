@@ -257,7 +257,7 @@ addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 addEventListener('pagehide', saveNow);
 
 // ---------- death and the nest ----------
-const WHY = { food: 'Your dragon got too hungry.', water: 'Your dragon got too thirsty.', oxy: 'Your dragon stayed under water too long.', storm: 'The storm at the edge of the world was too strong.' };
+const WHY = { food: 'Your dragon got too hungry.', water: 'Your dragon got too thirsty.', fall: 'Your dragon fell from too high up.', oxy: 'Your dragon stayed under water too long.', storm: 'The storm at the edge of the world was too strong.' };
 game.onDeath = () => { $('deadWhy').textContent = WHY[S.lastHurt] || 'Your dragon got very tired.'; setTimeout(() => ui.open('ovDead'), 1600); if (game.contest) game.contest.finish(false); };
 game.afterDeath = () => { game.player.respawn(); ui.toast('A new hatchling wakes up in the nest', 2.5); saveNow(); };
 game.giveUp = () => { if (P.carry.length) { save.bag = { x: P.pos.x, y: Math.max(P.pos.y, game.world.heightAt(P.pos.x, P.pos.z)) + .3, z: P.pos.z, items: P.carry.slice() }; P.carry = []; } if (game.rideHuman) game.endRide(false); if (game.contest) game.contest.finish(false); game.player.respawn(); fx.emit(P.pos.clone().add(new V3(0, .5, 0)), ['#ffffff', '#ffd23f'], 24, 3, .3, .8, 2); ui.toast('Back at the nest as a new hatchling', 2.5); saveNow(); };
@@ -584,21 +584,24 @@ function stepGame(dt) {
   game.dayT += dt / 720; // 12 minute days
   boats.update(dt);
   if (!S.dead) {
-    game.player.update(dt);
+    // falling fast, move in small steps so the dragon lands on roofs and ledges instead of dropping through them
+    const press = ctrl.jumpPressed, steps = P.mode === 'air' ? clamp(Math.ceil(-P.vel.y * dt / .4), 1, 12) : 1;
+    for (let i = 0; i < steps; i++) { game.player.update(dt / steps); ctrl.jumpPressed = false; }
+    ctrl.jumpPressed = press;
     bTimer -= dt; if (bTimer <= 0) { bTimer = .3; const nb = w.biomeAt(P.pos.x, P.pos.z); if (nb !== game.curBiome) { game.curBiome = nb; const c = game.player.comfort(P.mode === 'swim' ? 'ocean' : nb); if (c === 'harsh') ui.toast(`Not comfy for your ${partOf(save.design, 'cover').name.toLowerCase()}. You'll get hungry faster here.`, 3.2); } }
     game.player.survival(dt);
     if (ctrl.grabPressed && !game.paused) { const t = game.target || game.findTarget(); if (t) t.act(); else ui.toast('Nothing to grab here', 1.2); }   // exactly what has the line around it
     game.target = game.phase === 'game' && !game.inside ? game.findTarget() : null;
     DR.breathing = !!(ctrl.tBreath || keys.KeyF); if (DR.breathing) game.player.breath(dt);
     const hs = Math.hypot(P.vel.x, P.vel.z);
-    const diving = DR.rig && P.mode === 'air' && game.A.canGlide && (P.diving && P.vel.y < -2 || P.vel.y < -9 && P.vel.y < -hs * .3 && (!ctrl.jumpHeld || ctrl.tjs.y < -.3 || keys.ArrowDown)); // falling steeply: a nosedive
+    const diving = DR.rig && P.mode === 'air' && P.wings && (P.diving && P.vel.y < -2 || P.vel.y < -9 && P.vel.y < -hs * .3 && (!ctrl.jumpHeld || ctrl.tjs.y < -.3 || keys.ArrowDown)); // falling steeply: a nosedive
     DR.cruise = game.A.fly * STAGES[S.stage].speed;
     { const gap = P.pos.y - Math.max(game.player.groundAt(P.pos.x, P.pos.y, P.pos.z), game.world.waterAt(P.pos.x, P.pos.z)), tti = gap / Math.max(4, -P.vel.y), k = clamp((1.25 - tti) / .95, 0, 1) * clamp((P.size * 14 - gap) / (P.size * 4), 0, 1); // by time left before touching down
       DR.landNear = P.mode === 'air' && P.vel.y < -4 ? k * k * (3 - 2 * k) : 0; }      // diving toward the ground: get the front feet ready
-    const am = game.contest && game.contest.kind === 'roar' ? 'roar' : diving ? 'dive' : P.mode === 'air' ? (game.A.canFly && ctrl.jumpHeld ? 'flap' : game.A.canGlide && P.vel.y < 0 ? 'glide' : 'air') : P.mode;
+    const am = game.contest && game.contest.kind === 'roar' ? 'roar' : diving ? 'dive' : P.mode === 'air' ? (!P.wings ? (DR.rig ? 'leap' : 'air') : game.A.canFly && ctrl.jumpHeld ? 'flap' : P.vel.y < 0 ? 'glide' : 'air') : P.mode;
     animDragon(DR, dt, am, P.mode === 'swim' ? hs / 2 : P.mode === 'climb' ? Math.abs(P.climbV || 0) : hs, false, P.size / SIZE_K);
     let pitch = 0, roll = 0; const airPitch = DR.rig && P.mode === 'air'; DR.back = P.mode === 'climb' ? P.climbV < 0 : P.back; DR.sprint = P.sprint || hs > game.A.walk * STAGES[S.stage].speed * 1.35; DR.want = P.mode === 'climb' ? 0 : P.turnLeft;
-    if (DR.rig && P.mode === 'air') pitch = clamp(Math.atan2(-P.vel.y, Math.max(hs, 6)) * (diving ? 1 : .8), -.55, 1.25) * (1 - .78 * (DR.landNear || 0)); // pulls up out of a dive just before touching down // nose follows the flight path, down to a steep dive
+    if (DR.rig && P.mode === 'air') pitch = clamp(Math.atan2(-P.vel.y, Math.max(hs, 6)) * (diving ? 1 : P.wings ? .8 : .4), -.55, 1.25) * (1 - .78 * (DR.landNear || 0)); // pulls up out of a dive just before touching down // nose follows the flight path, down to a steep dive
     else if (P.mode === 'ground' && DR.rig && Math.abs(P.pos.y - w.heightAt(P.pos.x, P.pos.z)) < .3) { // stand along the slope of the hill
       const r = P.size * .7, sx = Math.sin(P.yaw) * r, cz = Math.cos(P.yaw) * r, h = (x, z) => w.heightAt(P.pos.x + x, P.pos.z + z);
       pitch = clamp(-Math.atan2(h(sx, cz) - h(-sx, -cz), 2 * r), -.6, .6); roll = clamp(Math.atan2(h(cz * .5, -sx * .5) - h(-cz * .5, sx * .5), r), -.35, .35);

@@ -2,7 +2,7 @@
 // growth, grabbing (eat, drink, talk, rest, carry), breath, death and the nest.
 
 import { TAU, clamp, lerp, angLerp } from './core.js';
-import { WORLD, STAGES, POWERS, abilities, PARTS, GROW } from './config.js';
+import { WORLD, STAGES, POWERS, abilities, PARTS, GROW, JUMP } from './config.js';
 import { collide } from './settlements.js';
 const THREE = window.THREE;
 const V3 = THREE.Vector3;
@@ -16,6 +16,8 @@ export function totals(design) { const t = [0, 0, 0]; for (const p of PARTS) { i
 // Free fall: gravity pulls harder each second until air resistance balances it
 // at terminal speed vt (drag grows with speed squared, like a real falling body).
 const GRAV = 15;
+const SAFE_V = Math.sqrt(2 * GRAV * JUMP.safeFall);            // touching down slower than this never hurts
+export const leapUp = size => 6 + size * 2.5;                    // upward speed of a jump
 function fallStep(vel, dt, vt) {
   const k = GRAV / (vt * vt), v = vel.y;
   vel.y += (-GRAV - k * v * Math.abs(v)) * dt;
@@ -43,6 +45,7 @@ export class Player {
   update(dt) {
     const g = this.g, ctrl = g.ctrl, keys = g.keys, A = this.A, w = g.world;
     if (g.boats && g.boats.driving) { P.vel.set(0, 0, 0); P.turnLeft = 0; P.sprint = false; P.exert = 1; return; }      // at the wheel of a ship: the stick steers it
+    if (P.mode !== 'air') { P.air = null; P.wings = P.falling = false; }                    // every jump starts with the wings closed
     const sm = STAGES[S.stage].speed, size = P.size, rad = .45 * size;
     const fx = Math.sin(g.camYaw), fz = Math.cos(g.camYaw), rx = -fz, rz = fx;
     let mx = ctrl.mv.x, my = ctrl.mv.y;
@@ -61,6 +64,7 @@ export class Player {
     else if (mm > .1 && P.mode !== 'climb') P.yaw = angLerp(P.yaw, back ? Math.atan2(-wx, -wz) : Math.atan2(wx, wz), 1 - Math.exp(-dt * (P.mode === 'air' ? 5 : back ? 4 : 10)));
     P.back = back; if (back) P.sprint = false;
     const hx = Math.sin(P.yaw), hz = Math.cos(P.yaw), drx = -hz, drz = hx;
+    const sl = Math.max(1, Math.hypot(wx, wz)), stx = wx / sl, stz = wz / sl;               // where the stick points, whichever way the body faces
     if (big && mm > .1 && P.mode !== 'climb') { // it travels where its body points, slowing down to come round, never sliding sideways
       const along = Math.cos(P.turnLeft || 0), ease = P.mode === 'air' ? clamp(.6 + .4 * along, .5, 1) : clamp(.35 + .65 * along, .22, 1), f = mm * (back ? -1 : 1) * ease;
       wx = hx * f; wz = hz * f;
@@ -77,9 +81,12 @@ export class Player {
       const gg = Math.max(this.groundAt(P.pos.x, P.pos.y, P.pos.z), this.colFloor), tt = w.heightAt(P.pos.x, P.pos.z);
       if (gg < P.pos.y - .6) P.mode = 'air'; else P.pos.y = gg;
       if (P.mode === 'ground' && gg <= tt + .01 && tt < floatY) { P.mode = 'swim'; P.pos.y = Math.max(tt, floatY); g.fx.emit(P.pos, '#ffffff', 8, 3, .3, .5, 6); }
-      if (ctrl.jumpPressed && P.mode !== 'swim') { P.vel.y = 6 + size * 2.5; P.mode = 'air'; g.sound(380, .12, 'triangle', .05); }
+      if (ctrl.jumpPressed && P.mode !== 'swim') { P.vel.y = leapUp(size); P.mode = 'air'; g.sound(380, .12, 'triangle', .05); }
     } else if (P.mode === 'air') {
-      const flapping = A.canFly && held;
+      if (!P.air) { const v = Math.hypot(P.vel.x, P.vel.z); P.air = { v, dx: v > .01 ? P.vel.x / v : hx, dz: v > .01 ? P.vel.z / v : hz }; } // speed and direction at take-off
+      // the wings only open when asked: a second tap of Jump in the air, or a grown dragon holding Jump to flap
+      if (A.canGlide && !P.wings && (ctrl.jumpPressed || (A.canFly && held && ctrl.holdT > JUMP.hold))) { P.wings = true; g.sound(240, .16, 'sine', .05); }
+      const flapping = P.wings && A.canFly && held;
       if (flapping) {
         P.exert = 1.7; let tvy = vert * A.lift * sm + .2;
         if (vert < -.3) fallStep(P.vel, dt, (big ? 95 : 55) * -vert); // diving: wings tucked, gravity takes over up to a top speed
@@ -90,25 +97,27 @@ export class Player {
           const gain = A.fly * sm / (fwd < want ? 3.6 : 1.6) * dt, s = fwd + Math.max(-gain, Math.min(gain, want - fwd)), keep = Math.exp(-dt * 4);
           P.vel.x = hx * s + latx * keep + drx * side * sp * .3 * (1 - keep); P.vel.z = hz * s + latz * keep + drz * side * sp * .3 * (1 - keep);
         } else { P.vel.x = lerp(P.vel.x, wx * sp + drx * side * sp * .6, k); P.vel.z = lerp(P.vel.z, wz * sp + drz * side * sp * .6, k); }
-      } else if (A.canGlide && P.vel.y < 0 && big && P.back) { // pulling back while gliding: fold the wings and nosedive
+      } else if (P.wings && P.vel.y < 0 && big && P.back) { // pulling back while gliding: fold the wings and nosedive
         P.diving = true;
         P.vel.y = Math.max(P.vel.y - 24 * dt, -95);
         const fwd = Math.max(P.vel.x * hx + P.vel.z * hz, A.glide * sm * .6), k = 1 - Math.exp(-dt * 2);
         P.vel.x = lerp(P.vel.x, hx * fwd, k); P.vel.z = lerp(P.vel.z, hz * fwd, k);
-      } else if (A.canGlide && P.vel.y < 0) {
+      } else if (P.wings && P.vel.y < 0) {
         P.vel.y = P.vel.y < -A.sink ? lerp(P.vel.y, -A.sink, 1 - Math.exp(-dt * 1.6)) : Math.max(P.vel.y - 11 * dt, -A.sink); // wings catch the air after a dive
         const sp = A.glide * sm * (P.back ? (big ? -.15 : .35) : Math.max(.55, mm)), k = 1 - Math.exp(-dt * 2); // pulling back while gliding brakes; the big dragon then drifts slowly backward
         P.vel.x = lerp(P.vel.x, hx * sp + drx * side * sp * .5, k); P.vel.z = lerp(P.vel.z, hz * sp + drz * side * sp * .5, k);
         g.hint('glide', A.canFly ? 'Gliding! Hold Jump to flap and fly' : 'Gliding! Steer with the stick', 2.5);
-      } else {
-        fallStep(P.vel, dt, big ? 75 : 42); const sp = A.walk * sm * (P.back ? .55 : held ? 1.5 : 1), k = 1 - Math.exp(-dt * 3);
-        P.vel.x = lerp(P.vel.x, wx * sp, k); P.vel.z = lerp(P.vel.z, wz * sp, k);
-      }
-      if (!(A.canGlide && P.vel.y < 0 && big && P.back && P.mode === 'air')) P.diving = false;
+      } else if (P.wings) { // wings open and still rising: keep the speed it has
+        fallStep(P.vel, dt, big ? 75 : 42);
+        const sp = Math.min(A.glide * sm, Math.hypot(P.vel.x, P.vel.z)) * (P.back ? .5 : 1), k = 1 - Math.exp(-dt * 3);
+        P.vel.x = lerp(P.vel.x, hx * sp, k); P.vel.z = lerp(P.vel.z, hz * sp, k);
+      } else this.leap(dt, stx, stz, mm, size, big);
+      P.falling = !P.wings || (P.falling && P.vel.y < -SAFE_V * .55);       // opening the wings in time breaks the fall
+      if (!(P.wings && P.vel.y < 0 && big && P.back && P.mode === 'air')) P.diving = false;
       P.pos.addScaledVector(P.vel, dt); // no height limit: every dragon may fly as high as it likes
       const gg = Math.max(this.groundAt(P.pos.x, P.pos.y, P.pos.z), this.colFloor), tt = w.heightAt(P.pos.x, P.pos.z), fl2 = w.waterAt(P.pos.x, P.pos.z) - .62 * size;
       if (gg <= tt + .01 && tt < fl2 && P.pos.y <= fl2) { P.mode = 'swim'; P.vel.y *= .3; g.fx.emit(this.tmp.set(P.pos.x, fl2 + .6 * size, P.pos.z), '#ffffff', 14, 4, .35, .6, 8); g.sound(200, .2, 'sine', .06); }
-      else if (P.pos.y <= gg) { P.pos.y = gg; P.vel.y = 0; P.mode = 'ground'; }
+      else if (P.pos.y <= gg) { P.pos.y = gg; if (P.falling) this.touchDown(-P.vel.y); P.vel.y = 0; P.mode = 'ground'; }
     } else if (P.mode === 'swim') {
       const sp = A.swim * sm * (P.back ? .55 : held ? 1.9 : 1); if (held) P.exert = 1.4;
       const k = 1 - Math.exp(-dt * 4);
@@ -135,7 +144,7 @@ export class Player {
       const R = t.tr + rad * .9; P.pos.x = t.x + nx * R; P.pos.z = t.z + nz * R; P.yaw = Math.atan2(-nx, -nz); P.vel.set(0, 0, 0);
       P.climbV = my * A.climb * sm; P.pos.y += P.climbV * dt; if (Math.abs(my) > .2) P.exert = 1.3;
       if (P.pos.y <= tH) { P.pos.y = tH; P.mode = 'ground'; P.climbCD = .6; }
-      else if (P.pos.y >= t.top - .25) { P.pos.set(t.x + nx * t.pr * .35, t.top, t.z + nz * t.pr * .35); P.mode = 'ground'; P.climbCD = .6; P.yaw = Math.atan2(nx, nz); g.hint('treetop', A.canGlide ? 'Treetop! Jump off to glide' : 'Treetop! When you grow, you can glide from here', 2.8); }
+      else if (P.pos.y >= t.top - .25) { P.pos.set(t.x + nx * t.pr * .35, t.top, t.z + nz * t.pr * .35); P.mode = 'ground'; P.climbCD = .6; P.yaw = Math.atan2(nx, nz); g.hint('treetop', A.canGlide ? 'Treetop! Jump, then tap Jump again to glide' : 'Treetop! When you grow, you can glide from here', 2.8); }
       if (ctrl.jumpPressed) { P.vel.set(nx * 5, 6, nz * 5); P.mode = 'air'; P.climbCD = .6; P.yaw = Math.atan2(nx, nz); }
     }
     // trees and rocks block the way (and can be climbed by pushing into them)
@@ -186,6 +195,25 @@ export class Player {
     for (const f of this.floes) { f.t -= dt; if (f.t < 3) { f.mesh.material.transparent = true; f.mesh.material.opacity = f.t / 3; } }
     if (this.floes.length && this.floes[0].t <= 0) { const f = this.floes.shift(); g.scene.remove(f.mesh); f.mesh.material.dispose(); }
   }
+  // a jump with the wings closed. Holding the stick the way it leapt keeps the take-off speed, letting go slows it,
+  // pulling back stops it and drifts back a little, and sideways bends the path: that is how you aim a landing.
+  leap(dt, sx, sz, mm, size, big) {
+    fallStep(P.vel, dt, big ? 75 : 42);
+    const a = P.air, K = JUMP.steer, T = 2 * leapUp(size) / GRAV, hop = JUMP.hop / (T - (1 - Math.exp(-K * T)) / K);   // speed that makes a standing jump cover JUMP.hop
+    let top = 0;
+    if (mm > .1) { const c = (sx * a.dx + sz * a.dz) / (Math.hypot(sx, sz) || 1), fwd = Math.max(hop, a.v), side = Math.max(hop, a.v * .45); top = c > 0 ? lerp(side, fwd, c) : lerp(side, hop, -c); }
+    const k = 1 - Math.exp(-dt * (mm > .1 ? K : JUMP.release));
+    P.vel.x = lerp(P.vel.x, sx * top, k); P.vel.z = lerp(P.vel.z, sz * top, k);
+    if (this.A.canGlide && P.vel.y < -7) this.g.hint('wings', 'Tap Jump again to open your wings!', 2.5);
+  }
+  // landing with the wings closed: a high fall hurts
+  touchDown(v) {
+    if (v <= SAFE_V) return;
+    const g = this.g, hurt = Math.min(JUMP.worst, JUMP.firstHurt + (v * v / (2 * GRAV) - JUMP.safeFall) * JUMP.perMetre);
+    S.health -= hurt; S.lastHurt = 'fall'; P.vel.x *= .3; P.vel.z *= .3; g.hurtT = g.T + .35;
+    g.fx.emit(this.tmp.copy(P.pos).add(this.tmp2.set(0, .2, 0)), ['#d9cba9', '#efe6cf', '#ffffff'], 26, 3 + P.size, .3, .7, 4); g.sound(95, .3, 'triangle', .12);
+    g.hint('fall', this.A.canGlide ? 'Ouch! Tap Jump in the air to open your wings before you land' : 'Ouch! That was a high fall', 3);
+  }
   // turning with weight: the turn builds up, has a top rate, and eases off as the dragon comes onto its new heading
   steer(dt, back, mm, wx, wz) {
     const A = this.A, hs = Math.hypot(P.vel.x, P.vel.z), air = P.mode === 'air';
@@ -223,7 +251,7 @@ export class Player {
     [523, 659, 784].forEach((f, i) => setTimeout(() => g.sound(f, .2, 'sine', .08), i * 150));
     g.fx.emit(this.tmp.copy(P.pos).add(this.tmp2.set(0, P.size, 0)), ['#ffd23f', '#ffffff', '#ff9ecb'], 40, 6, .4, 1.2, 3);
     const wing = g.save.design.wings !== 'none';
-    g.toast(S.stage === 1 ? (wing ? 'You grew into a young dragon! Jump off high places to glide.' : 'You grew into a young dragon! Faster and stronger.') : (wing ? 'You are grown up! Hold Jump in the air to flap and fly. Drag it up to climb higher.' : 'You are grown up! No wings, so the land and water are yours.'), 4.5);
+    g.toast(S.stage === 1 ? (wing ? 'You grew into a young dragon! Jump from high places, then tap Jump again to open your wings.' : 'You grew into a young dragon! Faster and stronger.') : (wing ? 'You are grown up! Hold Jump in the air to flap and fly. Drag it up to climb higher.' : 'You are grown up! No wings, so the land and water are yours.'), 4.5);
     g.saveNow();
   }
   die() {
@@ -242,7 +270,7 @@ export class Player {
     this.refresh(); S.oxy = this.A.oxy;
     P.pos.set(n.x, n.y + .12, n.z); P.vel.set(0, 0, 0); P.mode = 'ground'; P.tree = null; P.yaw = 0;
     g.applyStage();
-    for (const k of ['oxy', 'starvefood', 'starvewater', 'lowfood', 'lowwater', 'storm']) delete g.seen[k];
+    for (const k of ['oxy', 'starvefood', 'starvewater', 'lowfood', 'lowwater', 'storm', 'fall', 'wings']) delete g.seen[k];
   }
 
   // ---------- breath ----------

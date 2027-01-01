@@ -15,8 +15,8 @@ One realistic dragon with every part from the hatching screen (wings, legs, tail
 
 - Built by `C:\3d-pipeline\blender-scripts\dragon\game.py` (about 4 minutes); extra parts are in `parts.py` there.
 - Parts are meshes named `Opt_<slot>_<choice>`; `js/dragonrig.js` shows the chosen ones, mixes the paint and does all the motion.
-- Colours: `PAINTS` and `BELLY_PAINTS` in `js/config.js`. Speeds: `abilities()` there. Sizes: `STAGES` there.
-- Keys: W A S D move (tap a direction twice quickly to sprint; on touch, let go of the stick and touch it again quickly), Space jump and fly (arrows up and down while held), F breath, G grab.
+- Colours: `PAINTS` and `BELLY_PAINTS` in `js/config.js`. Speeds: `abilities()` there. Jumps and fall damage: `JUMP` there. Sizes: `STAGES` there.
+- Keys: W A S D move (tap a direction twice quickly to sprint; on touch, let go of the stick and touch it again quickly), Space jump (steer it with the stick; tap again in the air to open the wings; grown dragons hold it to flap, arrows up and down while held), F breath, G grab.
 - Add `?olddragon` to the address to see the first simple dragon. The game from before the switch is in
   `Dragon Game\Backups\normal-game-before-new-dragons-2026-12-19`.
 

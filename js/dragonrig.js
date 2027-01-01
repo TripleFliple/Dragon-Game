@@ -187,7 +187,7 @@ export function animRig(R, dt, mode, speed, show, size) {
   S.yawRate = damp(S.yawRate, clamp(dyaw / dt, -4, 4), 8, dt);
   S.vy = damp(S.vy, clamp((y - S.y) / dt / Math.max(.5, size), -30, 30), 6, dt);
   S.yaw = yaw; S.y = y;
-  const flying = mode === 'flap' || mode === 'glide' || mode === 'air' || mode === 'dive', swim = mode === 'swim', ground = !flying && !swim;
+  const flying = mode === 'flap' || mode === 'glide' || mode === 'air' || mode === 'dive' || mode === 'leap', swim = mode === 'swim', ground = !flying && !swim;
   const sz = Math.max(.5, size);
 
   // ---- slow-changing drives: wingbeat strength, fold, legs, landing flare, banking
@@ -198,9 +198,9 @@ export function animRig(R, dt, mode, speed, show, size) {
   S.dive = clamp(spring(sp, 'dive', mode === 'dive' ? 1 : 0, mode === 'dive' ? .9 : 1.3, 1, dt), 0, 1); // nosedive: wings swept back and still
   const beatT = mode === 'flap' ? effort : mode === 'air' ? .25 : mode === 'show' ? .3 : 0;
   S.beat = clamp(spring(sp, 'beat', beatT, beatT > S.beat ? .9 : .5, 1, dt), 0, 1.1);   // beats ease in, die away more slowly
-  const foldT = flying ? (S.vy < -9 && mode !== 'flap' && !R.diveQ ? .5 : 0) : swim ? .85 : mode === 'show' ? .25 : mode === 'roar' ? .45 : 1;
+  const foldT = mode === 'leap' ? 1 : flying ? (S.vy < -9 && mode !== 'flap' && !R.diveQ ? .5 : 0) : swim ? .85 : mode === 'show' ? .25 : mode === 'roar' ? .45 : 1;
   S.fold = clamp(spring(sp, 'fold', foldT, foldT < S.fold ? .8 : .45, 1, dt), 0, 1); // open briskly to fly, close gently after landing
-  S.flare = clamp(spring(sp, 'flare', flying && mode !== 'flap' && S.vy < -.8 && S.vy > -7 && speed < 6 ? 1 : 0, .5, 1, dt), 0, 1);
+  S.flare = clamp(spring(sp, 'flare', mode === 'leap' ? R.landNear || 0 : flying && mode !== 'flap' && S.vy < -.8 && S.vy > -7 && speed < 6 ? 1 : 0, .5, 1, dt), 0, 1);
   S.air = clamp(spring(sp, 'air', flying ? 1 - S.flare * .75 : 0, flying ? .7 : .8, 1, dt), 0, 1); // legs tuck after take-off, reach down to land
   const gnd = clamp(spring(sp, 'gnd', ground ? 1 : 0, .6, 1, dt), 0, 1);  // standing-still details fade in and out
   const reach = S.flare * (1 - gnd);                                         // legs reach forward to land

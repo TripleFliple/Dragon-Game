@@ -92,9 +92,10 @@ export const STAGES = BLUE ? [
 
 // Jumping. A jump carries the speed the dragon leaves the ground with; the stick steers it all the way down.
 // hop: metres covered on flat ground from a standstill with the stick held forward (3.05 = ten feet).
+// sprintKeep: how much of the speed above a normal run a sprinting jump keeps (the rest goes into the leap, quickly but smoothly, at rate bleed).
 // safeFall: a drop (metres) that never hurts. Beyond it each metre costs perMetre health, up to worst.
 // hold: how long (seconds) Jump is held after leaping before a grown dragon starts to flap.
-export const JUMP = { hop: 3.05, steer: 3, release: 1.6, safeFall: 16, firstHurt: 8, perMetre: 1.8, worst: 85, hold: .28 };
+export const JUMP = { hop: 3.05, steer: 3, release: 1.6, sprintKeep: .15, bleed: 5, safeFall: 16, firstHurt: 8, perMetre: 1.8, worst: 85, hold: .28 };
 
 // Abilities from stats. There is no height limit; sky cities sit at 150-240.
 export function abilities(stats, design, stage) {

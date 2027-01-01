@@ -200,8 +200,11 @@ export class Player {
   leap(dt, sx, sz, mm, size, big) {
     fallStep(P.vel, dt, big ? 75 : 42);
     const a = P.air, K = JUMP.steer, T = 2 * leapUp(size) / GRAV, hop = JUMP.hop / (T - (1 - Math.exp(-K * T)) / K);   // speed that makes a standing jump cover JUMP.hop
+    const run = this.A.walk * STAGES[S.stage].speed, far = a.v > run ? run + (a.v - run) * JUMP.sprintKeep : a.v;        // a sprint carries farther than a run, but not by its full speed
+    const now = Math.hypot(P.vel.x, P.vel.z), cap = Math.max(hop, far);
+    if (now > cap) { const q = lerp(now, cap, 1 - Math.exp(-dt * JUMP.bleed)) / now; P.vel.x *= q; P.vel.z *= q; }
     let top = 0;
-    if (mm > .1) { const c = (sx * a.dx + sz * a.dz) / (Math.hypot(sx, sz) || 1), fwd = Math.max(hop, a.v), side = Math.max(hop, a.v * .45); top = c > 0 ? lerp(side, fwd, c) : lerp(side, hop, -c); }
+    if (mm > .1) { const c = (sx * a.dx + sz * a.dz) / (Math.hypot(sx, sz) || 1), fwd = cap, side = Math.max(hop, far * .45); top = c > 0 ? lerp(side, fwd, c) : lerp(side, hop, -c); }
     const k = 1 - Math.exp(-dt * (mm > .1 ? K : JUMP.release));
     P.vel.x = lerp(P.vel.x, sx * top, k); P.vel.z = lerp(P.vel.z, sz * top, k);
     if (this.A.canGlide && P.vel.y < -7) this.g.hint('wings', 'Tap Jump again to open your wings!', 2.5);

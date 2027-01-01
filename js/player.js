@@ -81,9 +81,11 @@ export class Player {
       const gg = Math.max(this.groundAt(P.pos.x, P.pos.y, P.pos.z), this.colFloor), tt = w.heightAt(P.pos.x, P.pos.z);
       if (gg < P.pos.y - .6) P.mode = 'air'; else P.pos.y = gg;
       if (P.mode === 'ground' && gg <= tt + .01 && tt < floatY) { P.mode = 'swim'; P.pos.y = Math.max(tt, floatY); g.fx.emit(P.pos, '#ffffff', 8, 3, .3, .5, 6); }
-      if (ctrl.jumpPressed && P.mode !== 'swim') { P.vel.y = leapUp(size); P.mode = 'air'; g.sound(380, .12, 'triangle', .05); }
+      if ((ctrl.jumpPressed || P.again) && P.mode !== 'swim') { this.launch(stx, stz, mm, hx, hz); P.vel.y = leapUp(size); P.mode = 'air'; g.sound(380, .12, 'triangle', .05); }
+      P.again = false;
     } else if (P.mode === 'air') {
-      if (!P.air) { const v = Math.hypot(P.vel.x, P.vel.z); P.air = { v, dx: v > .01 ? P.vel.x / v : hx, dz: v > .01 ? P.vel.z / v : hz }; } // speed and direction at take-off
+      if (ctrl.jumpPressed && !P.wings && P.vel.y < 0 && P.vel.y > -SAFE_V && P.pos.y - Math.max(this.groundAt(P.pos.x, P.pos.y, P.pos.z), this.colFloor) < -P.vel.y * JUMP.chain) { P.again = true; ctrl.jumpPressed = false; } // about to land: hop again on touching down
+      if (!P.air) { const v = Math.hypot(P.vel.x, P.vel.z); P.air = { v, free: 0, dx: v > .01 ? P.vel.x / v : hx, dz: v > .01 ? P.vel.z / v : hz }; } // speed and direction at take-off
       // the wings only open when asked: a second tap of Jump in the air, or a grown dragon holding Jump to flap
       if (A.canGlide && !P.wings && (ctrl.jumpPressed || (A.canFly && held && ctrl.holdT > JUMP.hold))) { P.wings = true; g.sound(240, .16, 'sine', .05); }
       const flapping = P.wings && A.canFly && held;
@@ -116,7 +118,7 @@ export class Player {
       if (!(P.wings && P.vel.y < 0 && big && P.back && P.mode === 'air')) P.diving = false;
       P.pos.addScaledVector(P.vel, dt); // no height limit: every dragon may fly as high as it likes
       const gg = Math.max(this.groundAt(P.pos.x, P.pos.y, P.pos.z), this.colFloor), tt = w.heightAt(P.pos.x, P.pos.z), fl2 = w.waterAt(P.pos.x, P.pos.z) - .62 * size;
-      if (gg <= tt + .01 && tt < fl2 && P.pos.y <= fl2) { P.mode = 'swim'; P.vel.y *= .3; g.fx.emit(this.tmp.set(P.pos.x, fl2 + .6 * size, P.pos.z), '#ffffff', 14, 4, .35, .6, 8); g.sound(200, .2, 'sine', .06); }
+      if (gg <= tt + .01 && tt < fl2 && P.pos.y <= fl2) { P.mode = 'swim'; P.again = false; P.vel.y *= .3; g.fx.emit(this.tmp.set(P.pos.x, fl2 + .6 * size, P.pos.z), '#ffffff', 14, 4, .35, .6, 8); g.sound(200, .2, 'sine', .06); }
       else if (P.pos.y <= gg) { P.pos.y = gg; if (P.falling) this.touchDown(-P.vel.y); P.vel.y = 0; P.mode = 'ground'; }
     } else if (P.mode === 'swim') {
       const sp = A.swim * sm * (P.back ? .55 : held ? 1.9 : 1); if (held) P.exert = 1.4;
@@ -195,18 +197,30 @@ export class Player {
     for (const f of this.floes) { f.t -= dt; if (f.t < 3) { f.mesh.material.transparent = true; f.mesh.material.opacity = f.t / 3; } }
     if (this.floes.length && this.floes[0].t <= 0) { const f = this.floes.shift(); g.scene.remove(f.mesh); f.mesh.material.dispose(); }
   }
+  // speeds [stick held forward, no stick] that make a standing hop cover JUMP.hop and JUMP.tap
+  hopSpeeds() {
+    const K = JUMP.steer, T = 2 * leapUp(P.size) / GRAV, e = (1 - Math.exp(-K * T)) / K, tap = JUMP.tap * P.size / T;
+    return [(JUMP.hop * P.size - tap * e) / (T - e), tap];
+  }
+  // push off: a hop from standing (or from the last hop's landing) always starts the same, so every hop in a row covers the same ground
+  launch(sx, sz, mm, hx, hz) {
+    const [hop, tap] = this.hopSpeeds(); let v = Math.hypot(P.vel.x, P.vel.z), dx = hx, dz = hz;
+    if (v > hop * 1.06) { dx = P.vel.x / v; dz = P.vel.z / v; }
+    else { const l = Math.hypot(sx, sz), stick = mm > .1 && l > .01; const kx = stick ? sx / l : hx, kz = stick ? sz / l : hz; P.vel.x = kx * tap; P.vel.z = kz * tap; v = tap; if (stick && !P.back) { dx = kx; dz = kz; } }
+    P.air = { v, free: tap, dx, dz };
+  }
   // a jump with the wings closed. Holding the stick the way it leapt keeps the take-off speed, letting go slows it,
   // pulling back stops it and drifts back a little, and sideways bends the path: that is how you aim a landing.
   leap(dt, sx, sz, mm, size, big) {
     fallStep(P.vel, dt, big ? 75 : 42);
-    const a = P.air, K = JUMP.steer, T = 2 * leapUp(size) / GRAV, hop = JUMP.hop / (T - (1 - Math.exp(-K * T)) / K);   // speed that makes a standing jump cover JUMP.hop
+    const a = P.air, [hop] = this.hopSpeeds();
     const run = this.A.walk * STAGES[S.stage].speed, far = a.v > run ? run + (a.v - run) * JUMP.sprintKeep : a.v;        // a sprint carries farther than a run, but not by its full speed
     const now = Math.hypot(P.vel.x, P.vel.z), cap = Math.max(hop, far);
     if (now > cap) { const q = lerp(now, cap, 1 - Math.exp(-dt * JUMP.bleed)) / now; P.vel.x *= q; P.vel.z *= q; }
     let top = 0;
     if (mm > .1) { const c = (sx * a.dx + sz * a.dz) / (Math.hypot(sx, sz) || 1), fwd = cap, side = Math.max(hop, far * .45); top = c > 0 ? lerp(side, fwd, c) : lerp(side, hop, -c); }
-    const k = 1 - Math.exp(-dt * (mm > .1 ? K : JUMP.release));
-    P.vel.x = lerp(P.vel.x, sx * top, k); P.vel.z = lerp(P.vel.z, sz * top, k);
+    const k = 1 - Math.exp(-dt * (mm > .1 ? JUMP.steer : JUMP.release)), free = a.free * (1 - (mm > .1 ? mm : 0));   // no stick: a leap drifts on at the speed of a small hop
+    P.vel.x = lerp(P.vel.x, sx * top + a.dx * free, k); P.vel.z = lerp(P.vel.z, sz * top + a.dz * free, k);
     if (this.A.canGlide && P.vel.y < -7) this.g.hint('wings', 'Tap Jump again to open your wings!', 2.5);
   }
   // landing with the wings closed: a high fall hurts

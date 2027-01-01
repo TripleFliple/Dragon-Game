@@ -107,11 +107,15 @@ function daylight(pl, w, h) {
 const COIN = new THREE.CylinderGeometry(.13, .13, .04, 10);
 // a heap of gold: a glittering mound with coins and gems strewn over it
 export function goldHeap(pl, x, y, z, R, H, seed, gems = true) {
-  const r = rng(seed), S = new Shell(seed), g0 = C3('#b5791a'), g1 = C3('#ffd95e'), c = new THREE.Color();
-  S.grid(28, 8, (i, j) => { const a = i / 28 * TAU, t = j / 8, d = R * (1 - t) * (1 + .12 * Math.sin((i % 28) * 1.7)), hh = H * (1 - Math.pow(1 - t, 1.7)) + .05 * S.n3(Math.cos(a) * d, 0, Math.sin(a) * d, 3); return [x + Math.cos(a) * d, y + hh, z + Math.sin(a) * d, c.copy(g0).lerp(g1, r() * .8 + .1)]; });
-  const m = new THREE.Mesh(S.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 70, specular: '#ffe9a8', flatShading: true })); pl.scene.add(m);
-  const n = Math.round(60 * R), im = new THREE.InstancedMesh(COIN, new THREE.MeshPhongMaterial({ color: '#ffcf4a', shininess: 90, specular: '#fff3c0' }), n), o = new THREE.Object3D(); im.frustumCulled = false;
-  for (let k = 0; k < n; k++) { const a = r() * TAU, d = Math.sqrt(r()) * R * 1.45, t = clamp(1 - d / R, 0, 1); o.position.set(x + Math.cos(a) * d, y + H * (1 - Math.pow(1 - t, 1.7)) + .04, z + Math.sin(a) * d); o.rotation.set(r.range(-.6, .6), r() * TAU, r.range(-.6, .6)); o.updateMatrix(); im.setMatrixAt(k, o.matrix); } pl.scene.add(im);
+  const r = rng(seed), S = new Shell(seed), g0 = C3('#a86c14'), g1 = C3('#f2c244'), c = new THREE.Color(), ph = (seed * 1.7) % TAU;
+  const rim = a => R * (1 + .05 * Math.sin(a * 3 + ph) + .03 * Math.sin(a * 5 - ph)), up = (a, d) => H * (1 - Math.pow(clamp(d / rim(a), 0, 1), 1.7));   // the outline, and how high the gold lies
+  // (the angle runs backwards so that the faces point outwards: the other way round the mound is see-through)
+  S.grid(40, 11, (i, j) => { const a = -(i % 40) / 40 * TAU, t = j / 11, d = rim(a) * (1 - t); return [x + Math.cos(a) * d, y + up(a, d) + (j ? .09 * H * S.n3(Math.cos(a) * d, 0, Math.sin(a) * d, 2.2) : 0), z + Math.sin(a) * d, c.copy(g0).lerp(g1, r())]; });
+  const m = new THREE.Mesh(S.geo(), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 40, specular: '#7a5c22', flatShading: true })); pl.scene.add(m);
+  // coins lying all over the slope, and some that rolled off onto the floor
+  const n = Math.round(150 * R), im = new THREE.InstancedMesh(COIN, new THREE.MeshPhongMaterial({ color: '#ffcf4a', shininess: 90, specular: '#fff3c0' }), n), o = new THREE.Object3D(), tip = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), nv = new THREE.Vector3(); im.frustumCulled = false;
+  for (let k = 0; k < n; k++) { const a = r() * TAU, d = k % 4 ? Math.sqrt(r()) * rim(a) : rim(a) * r.range(.95, 1.45), s = Math.max(0, up(a, d) - up(a, d + .1)) / .1; nv.set(Math.cos(a) * s, 1, Math.sin(a) * s).normalize();
+    o.position.set(x + Math.cos(a) * d, y + up(a, d) + .05, z + Math.sin(a) * d); const w = s ? .45 : .12; o.rotation.set(r.range(-w, w), r() * TAU, r.range(-w, w)); o.quaternion.premultiply(tip.setFromUnitVectors(Y, nv)); o.updateMatrix(); im.setMatrixAt(k, o.matrix); } pl.scene.add(im);
   const extra = [im, m]; if (gems) for (let k = 0; k < 7; k++) { const a = r() * TAU, d = r() * R, t = 1 - d / R, q = add(pl, new THREE.OctahedronGeometry(.16 + r() * .12, 0), new THREE.MeshPhongMaterial({ color: ['#ff4d6a', '#5ad6ff', '#7dff9a', '#c78bff'][k % 4], emissive: ['#7a1020', '#0f4a66', '#12602a', '#40207a'][k % 4], shininess: 120, specular: '#ffffff', flatShading: true }), x + Math.cos(a) * d, y + H * (1 - Math.pow(1 - t, 1.7)) + .12, z + Math.sin(a) * d); extra.push(q); }
   return extra;
 }
@@ -178,7 +182,8 @@ export function caveDecor(pl) {
       for (let k = 0; k < 9; k++) { const mt = new THREE.MeshBasicMaterial({ color: ['#ffb03a', '#6fd3ff', '#ff8ac0'][k % 3], side: THREE.DoubleSide }), g = new THREE.Group(), a = new THREE.Mesh(wing, mt), b = new THREE.Mesh(wing, mt); b.rotation.z = Math.PI; g.add(a, b); s.add(g); const o = r() * 20, q = r.range(2, c.r * .6); pl.anim.push(t => { const u = t * .35 + o; g.position.set(X + Math.cos(u) * q, 1.4 + Math.sin(u * 2.3) * .7, Z + Math.sin(u * 1.3) * q); g.rotation.y = -u; const f = Math.sin(t * 13 + o) * .9; a.rotation.z = f; b.rotation.z = Math.PI - f; }); }
       sparkles(pl, X, 0, Z, c.r * .45, top * .9, 90, ['#fff6d8', '#ffffff']);
     } else {
-      goldHeap(pl, X, 0, Z, 3.4, 1.5, d.seed); const ch = chest(pl, X, 1.15, Z, 1.7); ch.lid.rotation.x = -1.15; pl.solids.push({ x0: X - 2, x1: X + 2, z0: Z - 2, z1: Z + 2, top: 1.2, round: 2 });
+      goldHeap(pl, X, 0, Z, 3.4, 1.5, d.seed); const way = boxes[boxes.length - 1], ch = chest(pl, X, 1.15, Z, 1.7, Math.atan2((way.x0 + way.x1) / 2 - X, (way.z0 + way.z1) / 2 - Z));   // its front faces the tunnel you come in by
+      ch.lid.rotation.x = -1.15; pl.solids.push({ x0: X - 2, x1: X + 2, z0: Z - 2, z1: Z + 2, top: 1.2, round: 2 });
       pickupGlow(pl, X, 3.4, Z, '#ffd86a'); pl.pickups.push({ x: X, z: Z, r: 4, y: 2.8, give: r.pick([['Golden crown', 'coin'], ['Big gem', 'gem'], ['Old silver cup', 'coin'], ['Glowing pearl', 'pearl'], ['Ruby necklace', 'gem'], ['Star sapphire', 'gem']]) });
       L('#ffcc70', 1.7, 4.5); for (const a of [.8, 2.4, 3.9, 5.5]) { const x = X + Math.cos(a) * c.r * .93, z = Z + Math.sin(a) * c.r * .93; if (clear(x, z)) torch(pl, x, 2.6, z, '#ffb347', false); }
       for (let k = 0; k < 7; k++) { const [x, z] = spot(c, c.r * .72, c.r); cluster(pl, x, 0, z, r.range(.8, 1.7), T.glow, r, 4); } sparkles(pl, X, .5, Z, 5, 7, 90, ['#ffe27a', '#ffffff']);

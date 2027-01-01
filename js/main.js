@@ -209,6 +209,12 @@ async function startWorld(seed, restore) {
   if (!game.world || game.world.seed !== seed) await buildWorld(seed);
   if (!save.nest) save.nest = Object.assign({ kind: 'start' }, game.world.sites.nest);
   for (const it of game.colliders.islands || []) { const n = save.nest, t = it.topAt(n.x, n.z); if (t !== null && Math.abs(t - n.y) < 12) n.y = t; }   // a nest on a floating island sits on its grass
+  {   // land that changed since this game was saved (a lake that became a field): nests and dropped things stay on the ground
+    const w = game.world, n = save.nest, g = w.heightAt(n.x, n.z);
+    if (n.kind === 'underwater' && g > w.waterAt(n.x, n.z)) n.kind = 'wild';
+    if (n.kind === 'wild') n.y = g;
+    for (const d of [save.bag, ...(save.dropped || [])]) if (d) d.y = Math.max(d.y, w.heightAt(d.x, d.z) + .2);
+  }
   placeNest(); clearForBurrow(); placeBurrow();
   newDragon(scene);
   const st = save.state, changed = JSON.stringify(save.design) !== JSON.stringify(save.designAtHatch);

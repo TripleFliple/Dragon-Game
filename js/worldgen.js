@@ -148,6 +148,7 @@ export async function generateWorld(seed, onProgress = () => { }) {
 
   // ---------- 3. lakes ----------
   onProgress('Filling lakes', .4); await yieldFrame();
+  const HNoLake = H.slice();       // the land as it was before any lake: a lake that turns out badly goes back to this
   for (let tries = 0; tries < 2000 && w.sites.lakes.length < 7; tries++) {
     const [x, z] = randLand(HALF * 0.75), i = at(x, z);
     if (H[i] < 5 || H[i] > 55 || !farFrom(x, z, w.sites.lakes, 400) || !farFrom(x, z, w.sites.volcanoes, 300)) continue;
@@ -198,7 +199,9 @@ export async function generateWorld(seed, onProgress = () => { }) {
   // each river vertex takes the level of the NEAREST path point (not the highest),
   // so steep rivers slope smoothly instead of forming flat terraces
   const W0 = W.slice(), rD = new Float32Array(W.length).fill(1e9);
+  const carved = [];               // every river that was carved, in order: { id, path: [[ix, iz, surface]] }
   const carve = (path, id) => {
+    carved.push({ id, path });
     // even out the river's fall: no cliff steps, the drop is spread over the
     // cells upstream (carving a little gorge), so the surface slopes like a rapid
     for (let k = path.length - 2; k >= 0; k--) { if (W0[path[k][1] * V + path[k][0]] > 0.05) continue; path[k][2] = Math.min(path[k][2], path[k + 1][2] + 1.1); }
@@ -243,7 +246,11 @@ export async function generateWorld(seed, onProgress = () => { }) {
   const wetNear = (x, z, R) => { let n = 0; for (let k = 0; k < 16; k++) { const a = k / 16 * TAU, j = at(x + Math.cos(a) * R, z + Math.sin(a) * R); if (W[j] !== NOWATER || H[j] < 0) n++; } return n; };
   const riverIn = (x, z, R) => { let hit = false; around(x, z, R, j => { if (riverId[j] >= 0 || W[j] !== NOWATER) hit = true; }); return hit; };
   const lakeV = new Uint8Array(W.length); for (const L of w.sites.lakes) around(L.x, L.z, L.r * 1.5, (j) => { if (W[j] === L.level) lakeV[j] = 1; });
+  const flats = [];                // every spot that was levelled, in order
   const flatten = (x, z, R, blend, target) => {
+    flats.push([x, z, R, blend, target]); levelGround(x, z, R, blend, target);
+  };
+  const levelGround = (x, z, R, blend, target) => {
     around(x, z, R + blend, (j, px, pz, d) => { const k = smooth(R, R + blend, d); H[j] = lerp(target, H[j], k); if (W[j] !== NOWATER) { if (W[j] < H[j] + 0.3) W[j] = NOWATER; else if (W[j] > H[j] + 1.6 && !lakeV[j]) W[j] = H[j] + 1.6; } });
   };
   for (let tries = 0; tries < 6000 && S.cities.length < 6; tries++) {
@@ -343,39 +350,117 @@ export async function generateWorld(seed, onProgress = () => { }) {
   { const isle = S.sky.length ? null : null; // small cloud isle of its own
     for (let tries = 0; tries < 2000; tries++) { const [x, z] = randLand(HALF * .7); if (!farFrom(x, z, S.sky, 260) || !tFar(x, z)) continue; const y = Math.max(hAt(x, z) + 90, 215); addT('isle', x, z, y, { island: true }); break; } }
 
-  // ---------- 6b. lakes that sit above lower water get a rim of land, with a little waterfall over it ----------
+  // ---------- 6b. badly placed lakes become grassy fields; the others get a rim of land where they need one ----------
+  const fieldK = new Float32Array(V * V);                     // 1 = grassy field where a lake used to be
   {
-    S.falls = [];
     const lakeOf = i => { const x = i % V * w.cell - w.half, z = Math.floor(i / V) * w.cell - w.half; return S.lakes.find(L => Math.abs(W[i] - L.level) < .02 && Math.hypot(x - L.x, z - L.z) < L.r * 1.7); };
-    const edges = new Map();                                  // lake -> list of [upper corner, lower neighbour]
-    for (let iz = 2; iz < N - 1; iz++) for (let ix = 2; ix < N - 1; ix++) {
+    const edges = new Map(S.lakes.map(L => [L, { rim: [], shore: 0, high: 0, perched: false }]));
+    for (let iz = 3; iz < N - 2; iz++) for (let ix = 3; ix < N - 2; ix++) {
       const i = iz * V + ix; if (W[i] === NOWATER) continue; const L = lakeOf(i); if (!L) continue;
+      const e = edges.get(L); let lowLand = false, dry = false, drop = 0;
       for (let k = 0; k < 8; k++) {
-        const j = i + DX[k] + DZ[k] * V, lowWater = W[j] !== NOWATER && W[j] < W[i] - 3, lowLand = W[j] === NOWATER && H[j] < W[i] - .3;
-        if (lowWater || lowLand) { (edges.get(L) || edges.set(L, []).get(L)).push([i, j, lowWater]); break; }
+        const j = i + DX[k] + DZ[k] * V, far = j + 2 * (DX[k] + DZ[k] * V);
+        if (W[j] !== NOWATER && W[j] < W[i] - 3) e.perched = true;
+        if (W[j] === NOWATER) { dry = true; if (H[j] < W[i] - .3) lowLand = true; drop = Math.max(drop, W[i] - H[j], W[i] - H[far]); }
       }
+      if (dry) { e.shore++; if (drop > 5) e.high++; }       // here the lake stands like a dam, high above the land beside it
+      if (lowLand) e.rim.push(i);
     }
-    for (const [L, list] of edges) {
-      if (list.some(e => e[2])) {   // a lake perched on a ledge above lower water: take it away (its river still runs from here down to the sea)
-        const lx = L.x, lz = L.z;
-        around(lx, lz, L.r * 1.8, (j) => { if (Math.abs(W[j] - L.level) < .02) { W[j] = NOWATER; H[j] = Math.max(H[j], L.level + .3); } });
-        S.lakes.splice(S.lakes.indexOf(L), 1);
-        continue;
-      }
-      const rim = new Set(list.map(e => e[0]));
+    for (const [L, e] of edges) {
+      if (e.perched || e.high > e.shore * .2) { lakeToField(L); S.lakes.splice(S.lakes.indexOf(L), 1); continue; }
+      if (!e.rim.length) continue;
+      const rim = new Set(e.rim);
       for (const i of [...rim]) for (let k = 0; k < 8; k++) { const j = i + DX[k] + DZ[k] * V; if (W[j] === L.level && H[j] > L.level - 1.2) rim.add(j); } // two cells wide where the bed is shallow
       for (const i of rim) { H[i] = Math.max(H[i], L.level + .6); W[i] = NOWATER; }
       // round off the new bank: the land just outside the rim slopes down to it, no spikes
       const ring = new Set(); for (const i of rim) for (let k = 0; k < 8; k++) { const j = i + DX[k] + DZ[k] * V; if (!rim.has(j) && W[j] === NOWATER) ring.add(j); }
       for (const j of ring) { let s = 0, n = 0; for (let k = 0; k < 8; k++) { s += H[j + DX[k] + DZ[k] * V]; n++; } H[j] = Math.max(H[j], (H[j] + s / n) / 2); }
-      // the waterfall: where the drop into lower water is biggest, cut a notch in the rim and let the lake spill over
-      let best = null; for (const [i, j, lw] of list) if (lw && (!best || W[j] < best[2])) best = [i, j, W[j]];
-      if (best) {
-        const [i, j, low] = best, ix = i % V, iz = Math.floor(i / V), jx = j % V, jz = Math.floor(j / V);
-        const dx = jx - ix, dz = jz - iz, d = Math.hypot(dx, dz);
-        for (let s2 = -1; s2 <= 1; s2++) { const k = (iz + Math.round(dx / d * s2)) * V + ix - Math.round(dz / d * s2); H[k] = L.level - .35; W[k] = L.level; }
-        S.falls.push({ x: ix * w.cell - w.half, z: iz * w.cell - w.half, top: L.level, bottom: low, dx: dx / d, dz: dz / d, w: w.cell * 2.6 });
+    }
+    dryPuddles();
+  }
+
+  // Undo a lake completely: bring back the land from before it, soften that into a rolling
+  // field, then put back the rivers and levelled places that belong there.
+  function lakeToField(L) {
+    const D = Math.max(L.r + 30, L.r * 1.4 + 16) + 24, cells = [], inside = new Uint8Array(V * V);
+    around(L.x, L.z, D, (j, px, pz, d) => {
+      const ix = j % V, iz = Math.floor(j / V); if (ix < 3 || iz < 3 || ix > N - 3 || iz > N - 3) return;
+      cells.push(j); inside[j] = 1; H[j] = HNoLake[j]; W[j] = NOWATER; W0[j] = NOWATER; lakeV[j] = 0;
+      fieldK[j] = Math.max(fieldK[j], 1 - smooth(L.r * .95, L.r * 1.35, d + nz.fbm(px * .03, pz * .03, 2) * 14));
+    });
+    const soft = cells.map(j => 1 - smooth(L.r * .9, D - 10, Math.hypot(X(j % V) - L.x, X(Math.floor(j / V)) - L.z)));
+    for (let pass = 0; pass < 30; pass++) {
+      const next = cells.map((j, n) => H[j] + soft[n] * .6 * ((H[j - 1] + H[j + 1] + H[j - V] + H[j + V]) / 4 - H[j]));
+      cells.forEach((j, n) => { H[j] = next[n]; });
+    }
+    // rivers: one that began in the lake now springs up at the edge of the field; one that ran through it crosses the field directly
+    const ground = new Map(cells.map(j => [j, H[j]])), near = new Map(), newSurf = new Map();
+    for (const { path } of carved) {
+      const inField = ([ix, iz]) => Math.hypot(X(ix) - L.x, X(iz) - L.z) < L.r * 1.4;
+      const first = path.findIndex(inField);
+      if (first >= 0) {
+        let last = path.length - 1; while (!inField(path[last])) last--;
+        const from = path[first - 1]; let to = path[last + 1];
+        if (from && !to) for (const [j, surf] of newSurf) { const p = [j % V, Math.floor(j / V), surf]; if (!to || Math.hypot(p[0] - from[0], p[1] - from[1]) < Math.hypot(to[0] - from[0], to[1] - from[1])) to = p; }   // it ended in a river that has moved: meet that one
+        const line = [];
+        if (from && to) {
+          const n = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])), ox = -(to[1] - from[1]) * .12, oz = (to[0] - from[0]) * .12;
+          for (let k = 1; k < n; k++) { const t = k / n, c = Math.sin(t * Math.PI * 2) * Math.sin(t * Math.PI); line.push([Math.round(lerp(from[0], to[0], t) + ox * c), Math.round(lerp(from[1], to[1], t) + oz * c), 0]); }
+          if (last === path.length - 1) line.push([...to]);
+        }
+        path.splice(first, last - first + 1, ...line);
+        if (!path.length) continue;
       }
+      for (let b = path.length - 1; b >= 0; b--) {
+        if (!inside[path[b][1] * V + path[b][0]]) continue;
+        let a = b; while (a > 0 && inside[path[a - 1][1] * V + path[a - 1][0]]) a--;
+        const end = path[b][1] * V + path[b][0], into = a > 0 ? path[a - 1][2] : 1e9;
+        let s = b < path.length - 1 ? path[b + 1][2] : newSurf.get(end) ?? path[b][2];
+        for (let k = b; k >= a; k--) { s = clamp(ground.get(path[k][1] * V + path[k][0]) - .5, s, s + 1.1); path[k][2] = s = Math.min(s, Math.max(into, s - 1.1)); }
+        for (let k = a; k <= b && into < 1e9; k++) path[k][2] = Math.max(path[k][2], into - 1.1 * (k - a + 1));
+        b = a;
+      }
+      path.forEach(([ix, iz, surf], n) => {
+        if (Math.hypot(X(ix) - L.x, X(iz) - L.z) > D + 7 * CELL) return;
+        newSurf.set(iz * V + ix, surf);
+        const wdt = Math.min(3.2, 1.1 + n / 260);
+        around(X(ix), X(iz), (wdt + 3.5) * CELL, (j, px, pz, d) => {
+          if (!inside[j]) return; const dc = d / CELL;
+          if (dc < wdt) { H[j] = Math.min(H[j], surf - .6 - 1.8 * (1 - (dc / wdt) ** 2)); if (surf > .05 && dc < (near.get(j) ?? 1e9)) { near.set(j, dc); W[j] = surf; } }
+          else H[j] = Math.min(H[j], lerp(surf + .5, H[j], smooth(wdt, wdt + 3.5, dc)));
+        });
+      });
+    }
+    for (let pass = 0; pass < 10; pass++) {
+      const next = cells.map(j => { if (W[j] === NOWATER) return NOWATER; let s = W[j], n = 1; for (let k = 0; k < 8; k++) { const v = W[j + DX[k] + DZ[k] * V]; if (v !== NOWATER) { s += v; n++; } } return Math.min(W[j] + .15, s / n); });
+      cells.forEach((j, n) => { W[j] = next[n]; });
+    }
+    for (let ring = 0; ring < 3; ring++) {
+      const next = cells.map(j => { if (W[j] !== NOWATER) return W[j]; let m = NOWATER; for (let k = 0; k < 8; k++) m = Math.max(m, W[j + DX[k] + DZ[k] * V]); return m !== NOWATER && H[j] > m - .2 ? m : NOWATER; });
+      cells.forEach((j, n) => { W[j] = next[n]; });
+    }
+    // towns, the nest and other levelled spots
+    const keepH = new Map(), keepW = new Map();
+    for (const [x, z, R, blend, target] of flats) {
+      if (Math.hypot(x - L.x, z - L.z) > D + R + blend) continue;
+      around(x, z, R + blend, j => { if (!inside[j]) { keepH.set(j, H[j]); keepW.set(j, W[j]); } });
+      levelGround(x, z, R, blend, target);
+      for (const [j, h] of keepH) { H[j] = h; W[j] = keepW.get(j); }
+      keepH.clear(); keepW.clear();
+    }
+  }
+
+  // Scraps of water cut off from any lake or river: fill them in with the land around them.
+  function dryPuddles() {
+    const seen = new Uint8Array(V * V);
+    for (let i = 0; i < V * V; i++) {
+      if (W[i] === NOWATER || seen[i]) continue;
+      const q = [i]; seen[i] = 1; let edge = false;
+      for (let k = 0; k < q.length; k++) { const ix = q[k] % V, iz = Math.floor(q[k] / V); if (ix < 2 || iz < 2 || ix > N - 2 || iz > N - 2) { edge = true; continue; } for (let d = 0; d < 8; d++) { const j = q[k] + DX[d] + DZ[d] * V; if (W[j] !== NOWATER && !seen[j]) { seen[j] = 1; q.push(j); } } }
+      let lo = 1e9, hi = -1e9; for (const j of q) { lo = Math.min(lo, W[j]); hi = Math.max(hi, W[j]); }
+      if (edge || q.length >= (hi - lo < .6 ? 200 : 60) || S.lakes.some(L => seen[at(L.x, L.z)] && q.includes(at(L.x, L.z)))) continue;
+      for (const j of q) W[j] = NOWATER;
+      for (let pass = 0; pass < 40; pass++) for (const j of q) H[j] = (H[j - 1] + H[j + 1] + H[j - V] + H[j + V]) / 4;
     }
   }
 
@@ -392,6 +477,16 @@ export async function generateWorld(seed, onProgress = () => { }) {
       const i = iz * V + ix; if (W[i] !== NOWATER || bank[i] > -1e8) continue;
       let m = -1e9; for (let k = 0; k < 8; k++) { const v = bank[i + DX[k] + DZ[k] * V]; if (v > m) m = v; }
       if (m > -1e8 && H[i] < m - 1.2) H[i] = m - 1.2;
+    }
+    // lakes get shallow towards their edge all the way round, so the water always reaches its shore
+    for (const L of S.lakes) {
+      let ring = new Set(), done = new Set();
+      around(L.x, L.z, L.r * 1.7, j => { if (Math.abs(W[j] - L.level) > .02) return; for (let k = 0; k < 8; k++) if (W[j + DX[k] + DZ[k] * V] === NOWATER) { ring.add(j); return; } });
+      for (const deep of [.5, 1.5, 3, 5]) {
+        const next = new Set();
+        for (const j of ring) { done.add(j); H[j] = Math.max(H[j], L.level - deep); for (let k = 0; k < 8; k++) { const n = j + DX[k] + DZ[k] * V; if (!done.has(n) && !ring.has(n) && Math.abs(W[n] - L.level) < .02) next.add(n); } }
+        ring = next;
+      }
     }
   }
 
@@ -417,6 +512,7 @@ export async function generateWorld(seed, onProgress = () => { }) {
       else if (t > 0.4) b = m < -0.12 ? BI.desert : m < 0.2 ? BI.savanna : BI.jungle;
       else if (t > -0.3) b = (m > 0.36 && h < 14) ? BI.swamp : m < -0.05 ? BI.meadow : BI.forest;
       else b = m < -0.05 ? BI.tundra : BI.taiga;
+      if (fieldK[i] > .5 && h >= 1 && b !== BI.volcano) b = BI.meadow;
     }
     B[i] = b;
     // color

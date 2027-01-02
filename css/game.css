@@ -1,5 +1,7 @@
 :root{--ink:#2b2140;--card:#fffaf0;--acc:#ff7b39;--land:#e0943a;--air:#3d9cf5;--wat:#16b3a3;color-scheme:light}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+*{touch-action:pan-x pan-y} /* scrolling only: no double-tap or pinch zoom anywhere, see js/nozoom.js */
+.zoomed,.zoomed *{touch-action:pan-x pan-y pinch-zoom!important} /* already zoomed: let a pinch bring it back */
 html,body{margin:0;height:100%;overflow:hidden;background:#ffd9a8;font:16px/1.4 'Baloo 2',system-ui,sans-serif;color:var(--ink);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 body>canvas{display:block;position:fixed;inset:0}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
@@ -49,7 +51,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #topr{position:absolute;right:calc(8px + env(safe-area-inset-right));top:calc(6px + env(safe-area-inset-top));display:flex;gap:6px;align-items:flex-start}
 #topr>div{display:grid;justify-items:center}
 .pill{background:#fffaf0e6;padding:4px 14px;border-radius:999px;font-weight:700;min-height:44px;font-size:15px}
-.ib{width:46px;height:46px;border-radius:14px;background:#140f2840;color:#fff;display:grid;place-items:center;align-content:center;padding:0;pointer-events:auto;touch-action:manipulation;text-shadow:0 1px 2px #000a}
+.ib{width:46px;height:46px;border-radius:14px;background:#140f2840;color:#fff;display:grid;place-items:center;align-content:center;padding:0;pointer-events:auto;touch-action:pan-x pan-y;text-shadow:0 1px 2px #000a}
 .ib svg{width:25px;height:25px;display:block;pointer-events:none;filter:drop-shadow(0 1px 1px #0006)}
 .ib small{font-size:11px;line-height:1.1;font-weight:800}
 .ib:active,.ib[aria-expanded=true]{background:#140f2899}
@@ -65,7 +67,7 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #mine[hidden]{display:none}
 #items,#pals{display:grid;grid-template-columns:repeat(3,44px);gap:4px}
 #items{max-height:140px;overflow-y:auto;scrollbar-width:none;pointer-events:auto;touch-action:pan-y}
-.slot{flex:none;width:44px;height:44px;padding:3px;border-radius:12px;background:#ffffff8c;pointer-events:auto;touch-action:manipulation}
+.slot{flex:none;width:44px;height:44px;padding:3px;border-radius:12px;background:#ffffff8c;pointer-events:auto;touch-action:pan-x pan-y}
 .slot svg{display:block;width:100%;height:100%;pointer-events:none}
 .slot.empty{background:#ffffff1f;pointer-events:none}.slot.empty svg{opacity:.25;padding:7px}
 .slot.job{box-shadow:inset 0 0 0 3px #ff7b39}
@@ -134,7 +136,7 @@ body.swapped #bBreath{right:auto;left:24px}
 #mapBox{position:relative;width:min(100%,max(240px,calc(100vh - 230px)));margin:0 auto}
 #bigMap{display:block}
 #mapZoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:8px}
-#mapZoom button{width:48px;height:48px;border-radius:14px;background:#fffaf0;color:#2b2140;font-size:28px;font-weight:800;line-height:1;box-shadow:0 2px 6px #0005;touch-action:manipulation}
+#mapZoom button{width:48px;height:48px;border-radius:14px;background:#fffaf0;color:#2b2140;font-size:28px;font-weight:800;line-height:1;box-shadow:0 2px 6px #0005;touch-action:pan-x pan-y}
 #mapZoom button:disabled{opacity:.5}
 #tOpts button{text-align:center}
 .ov{overflow:auto}

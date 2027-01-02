@@ -4,7 +4,8 @@ export const WORLD = {
   size: 3072,          // world units across (dragon hatchling ~0.6, grown ~1.25)
   cells: 768,          // heightmap cells per side (cell = 4 units)
   chunkCells: 64,      // terrain chunk = 64 cells = 256 units
-  stormRadius: 1500,   // harsh weather wall at the world's edge (the land goes out to 1536)
+  edgeMargin: 200,     // open sea between the farthest island and the invisible wall around the world
+  seaFloor: -46,       // depth of the open sea beyond the height map
   seaLevel: 0
 };
 

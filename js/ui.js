@@ -54,7 +54,7 @@ export class UI {
     $('mapClose').addEventListener('click', () => this.close('ovMap'));
     this.wireMap();
     $('bPower').addEventListener('click', () => this.togglePowers());
-    $('powers').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; game.save.power = b.dataset.p; this.togglePowers(false); this.toast(POWERS[b.dataset.p].name + ' breath ready', 1.4); });
+    $('powers').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; game.save.power = b.dataset.p; this.togglePowers(false); });
     $('tOpts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const f = this.talkFns[+b.dataset.i]; f && f(); });
   }
   open(id) { $(id).style.display = 'grid'; this.g.paused = true; }
@@ -86,6 +86,7 @@ export class UI {
   close(id) { $(id).style.display = 'none'; this.g.paused = ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap', 'ovLet'].some(k => $(k).style.display === 'grid'); }
   closeAll() { ['ovMenu', 'ovNest', 'ovDead', 'ovTalk', 'ovMap', 'ovLet'].forEach(k => $(k).style.display = 'none'); this.g.paused = false; }
   toast(msg, d = 2.6) { const t = $('toast'); t.textContent = msg; t.style.opacity = 1; this.toastT = d; }
+  place(name, kind) { const e = $('place'); e.innerHTML = `<i>${{ city: '🏰', fort: '🛡️', village: '🏡', sky: '☁️', sea: '🐚' }[kind] || '🏡'}</i>${esc(name)}`; e.classList.remove('show'); void e.offsetWidth; e.classList.add('show'); this.g.sound(587, .18, 'sine', .045); setTimeout(() => this.g.sound(784, .25, 'sine', .045), 130); }
   loading(on, title, sub, frac) { $('load').style.display = on ? 'grid' : 'none'; if (title) $('loadT').textContent = title; $('loadS').textContent = sub || ''; $('loadB').style.width = Math.round((frac || 0) * 100) + '%'; }
 
   // ---------- designer ----------
@@ -124,7 +125,7 @@ export class UI {
     if (on) { const s = this.g.save; el.innerHTML = (s.powers || ['puff']).map(p => `<button data-p="${p}" class="${p === s.power ? 'on' : ''}">${POWERS[p].name}</button>`).join('') + (s.powers.length < 2 ? '<div class="pill" style="font-size:13px;padding:6px 10px">Find special places to earn more breath powers</div>' : ''); }
     el.style.display = on ? 'flex' : 'none';
   }
-  cyclePower() { const s = this.g.save, l = s.powers || ['puff'], i = l.indexOf(s.power); s.power = l[(i + 1) % l.length]; this.toast(POWERS[s.power].name + ' breath ready', 1.4); }
+  cyclePower() { const s = this.g.save, l = s.powers || ['puff'], i = l.indexOf(s.power); s.power = l[(i + 1) % l.length]; }
   talk(title, bond, text, options) {
     $('tName').textContent = title; $('tBond').textContent = bond || ''; $('tText').textContent = text;
     this.talkFns = options.map(o => o.fn);
@@ -134,11 +135,11 @@ export class UI {
 
   // ---------- maps ----------
   buildMapImage() {
-    const w = this.g.world, R = 768, cv = document.createElement('canvas'); cv.width = cv.height = R;
+    const w = this.g.world, R = Math.ceil(w.edge / 2), cv = document.createElement('canvas'); cv.width = cv.height = R;
     const x = cv.getContext('2d'), img = x.createImageData(R, R), V = w.V;
     for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-      const ix = Math.round(i / (R - 1) * w.N), iz = Math.round(j / (R - 1) * w.N), k = iz * V + ix, o = (j * R + i) * 4;
-      let r = w.C[k * 3], gg = w.C[k * 3 + 1], b = w.C[k * 3 + 2]; const h = w.H[k], wl = w.W[k] > 0 ? w.W[k] : 0;
+      const px = (i / (R - 1) * 2 - 1) * w.edge, pz = (j / (R - 1) * 2 - 1) * w.edge, ix = clamp(Math.round((px + w.half) / w.cell), 0, w.N), iz = clamp(Math.round((pz + w.half) / w.cell), 0, w.N), inside = Math.abs(px) <= w.half && Math.abs(pz) <= w.half, k = iz * V + ix, o = (j * R + i) * 4;
+      let r = w.C[k * 3], gg = w.C[k * 3 + 1], b = w.C[k * 3 + 2]; const h = inside ? w.H[k] : w.outerHeight(px, pz), wl = inside && w.W[k] > 0 ? w.W[k] : 0;
       if (h < wl) { const dd = clamp((wl - h) / 25, 0, 1); r = 70 - dd * 30; gg = 175 - dd * 50; b = 225 - dd * 30; }
       else { const sh = clamp((w.H[Math.min(k + 1, V * V - 1)] - h) * .05, -.3, .3); r *= 1 + sh; gg *= 1 + sh; b *= 1 + sh; }
       img.data[o] = r; img.data[o + 1] = gg; img.data[o + 2] = b; img.data[o + 3] = 255;
@@ -146,7 +147,7 @@ export class UI {
     x.putImageData(img, 0, 0);
     // roads
     x.strokeStyle = '#8a6a44'; x.lineWidth = 2;
-    for (const rd of w.sites.roads) { x.beginPath(); rd.pts.forEach(([px, pz], i) => { const u = (px + w.half) / w.size * R, v = (pz + w.half) / w.size * R; i ? x.lineTo(u, v) : x.moveTo(u, v); }); x.stroke(); }
+    for (const rd of w.sites.roads) { x.beginPath(); rd.pts.forEach(([px, pz], i) => { const u = (px / w.edge + 1) / 2 * R, v = (pz / w.edge + 1) / 2 * R; i ? x.lineTo(u, v) : x.moveTo(u, v); }); x.stroke(); }
     this.mapImg = cv;
   }
   marks() {
@@ -161,8 +162,8 @@ export class UI {
   drawMap(cv, cx, cz, span, rotate) {
     const g = this.g, w = g.world, x = cv.getContext('2d'), sharp = cv === $('bigMap') ? cv.width / 512 : 1, W = cv.width / sharp, R = this.mapImg.width;   // the big map is drawn in a 512 grid, at the screen's full sharpness
     const sc = W / span, toPx = (px, pz) => [(px - cx) * sc + W / 2, (pz - cz) * sc + W / 2];
-    x.save(); x.scale(sharp, sharp); x.clearRect(0, 0, W, W); x.fillStyle = '#3db5e6'; x.fillRect(0, 0, W, W);
-    const s0 = (cx - span / 2 + w.half) / w.size * R, t0 = (cz - span / 2 + w.half) / w.size * R, sp = span / w.size * R;
+    x.save(); x.scale(sharp, sharp); x.clearRect(0, 0, W, W); x.fillStyle = '#287dc3'; x.fillRect(0, 0, W, W);
+    const E = w.edge, s0 = (cx - span / 2 + E) / (2 * E) * R, t0 = (cz - span / 2 + E) / (2 * E) * R, sp = span / (2 * E) * R;
     x.imageSmoothingEnabled = true; x.drawImage(this.mapImg, s0, t0, sp, sp, 0, 0, W, W);
     for (const [px, pz, col, r, kind] of this.marks()) {
       const [u, v] = toPx(px, pz); if (u < -5 || v < -5 || u > W + 5 || v > W + 5) continue;
@@ -193,21 +194,21 @@ export class UI {
     const cv = $('bigMap'), px = Math.max(512, Math.min(1120, Math.round(cv.clientWidth * (window.devicePixelRatio || 1)))); if (cv.width !== px) cv.width = cv.height = px;
     this.mapFinger = {}; this.moveMap();
   }
-  // the big map's view: zoom 1 = the whole world, up to 8 times closer; never shows past the world's edge
+  // the big map's view: zoom 1 = the whole world, up to 11 times closer; never shows past the world's edge
   moveMap() {
-    const m = this.mv, size = this.g.world.size; m.zoom = clamp(m.zoom, 1, 8); const lim = size / 2 - size / m.zoom / 2; m.x = clamp(m.x, -lim, lim); m.z = clamp(m.z, -lim, lim);
-    $('mapIn').disabled = m.zoom >= 7.99; $('mapOut').disabled = m.zoom <= 1.01;
+    const m = this.mv, size = this.g.world.edge * 2; m.zoom = clamp(m.zoom, 1, 11); const lim = size / 2 - size / m.zoom / 2; m.x = clamp(m.x, -lim, lim); m.z = clamp(m.z, -lim, lim);
+    $('mapIn').disabled = m.zoom >= 10.99; $('mapOut').disabled = m.zoom <= 1.01;
     if (!this.mapDue) { this.mapDue = true; requestAnimationFrame(() => { this.mapDue = false; if ($('ovMap').style.display === 'grid') this.drawMap($('bigMap'), m.x, m.z, size / m.zoom, false); }); }
   }
   // zoom by k while the world point under (u, v) stays put (u, v = -.5 to .5 across the map)
-  zoomMap(k, u = 0, v = 0) { const m = this.mv, size = this.g.world.size, a = size / m.zoom, z = clamp(m.zoom * k, 1, 8), b = size / z; m.x += u * (a - b); m.z += v * (a - b); m.zoom = z; this.moveMap(); }
+  zoomMap(k, u = 0, v = 0) { const m = this.mv, size = this.g.world.edge * 2, a = size / m.zoom, z = clamp(m.zoom * k, 1, 11), b = size / z; m.x += u * (a - b); m.z += v * (a - b); m.zoom = z; this.moveMap(); }
   wireMap() {
     const cv = $('bigMap'), ov = $('ovMap'), at = e => { const b = cv.getBoundingClientRect(); return { u: (e.clientX - b.left) / b.width - .5, v: (e.clientY - b.top) / b.height - .5 }; };
     this.mapFinger = {};
     // one finger drags, two fingers pinch; the mouse wheel zooms too
     cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) { /* already lifted */ } this.mapFinger[e.pointerId] = at(e); });
     cv.addEventListener('pointermove', e => {
-      const F = this.mapFinger, old = F[e.pointerId]; if (!old) return; const p = at(e), m = this.mv, span = this.g.world.size / m.zoom, id = Object.keys(F).find(k => k !== String(e.pointerId));
+      const F = this.mapFinger, old = F[e.pointerId]; if (!old) return; const p = at(e), m = this.mv, span = this.g.world.edge * 2 / m.zoom, id = Object.keys(F).find(k => k !== String(e.pointerId));
       if (id === undefined) { m.x -= (p.u - old.u) * span; m.z -= (p.v - old.v) * span; this.moveMap(); }
       else { const q = F[id], d0 = Math.hypot(old.u - q.u, old.v - q.v), d1 = Math.hypot(p.u - q.u, p.v - q.v), cu = (old.u + q.u) / 2, cv2 = (old.v + q.v) / 2;
         m.x -= (p.u - old.u) / 2 * span; m.z -= (p.v - old.v) / 2 * span; this.zoomMap(d1 / Math.max(.02, d0), cu + (p.u - old.u) / 2, cv2 + (p.v - old.v) / 2); }
@@ -259,13 +260,10 @@ export class UI {
     }
     this.renderMine();
     const b = P.mode === 'swim' ? (g.world.biomeAt(P.pos.x, P.pos.z) === 'lake' ? 'lake' : 'ocean') : g.curBiome, cf = g.player.comfort(b);
-    const town = g.world.settlementAt(P.pos.x, P.pos.z, 10);
-    // where you are shows for a few seconds when it changes; bad weather for this skin stays as a little face beside the food bar
+    // how this skin likes the weather here: a little face beside the food bar
     const cold = ['tundra', 'glacier', 'taiga', 'alpine'].includes(b), wet = b === 'ocean' || b === 'lake' || b === 'swamp', harsh = cf === 'harsh';
-    $('comfort').textContent = harsh ? (cold ? '🥶' : wet ? '💧' : '🥵') : '';
-    const here = (town ? town.name : BN[b]) + (harsh ? (cold ? ': too cold, hungry fast' : wet ? ': soggy, hungry fast' : ': too hot, hungry fast') : cf === 'comfy' ? ' 😊' : '');
-    if (here !== this.hereWas) { this.hereWas = here; this.hereT = 4; $('here').textContent = here; }
-    this.hereT -= .1; $('here').classList.toggle('show', this.hereT > 0); $('info').style.display = c ? 'none' : '';
+    $('comfort').textContent = harsh ? (cold ? '🥶' : wet ? '💧' : '🥵') : cf === 'comfy' ? '😊' : '';
+    $('info').style.display = c ? 'none' : '';
     $('alt').textContent = P.mode === 'air' && A.canFly ? `↑ ${Math.round(P.pos.y)}` : '';
     $('quest').textContent = g.questLine();
     const gt = g.inside ? g.inside.aim : g.target, gb = $('bGrab');

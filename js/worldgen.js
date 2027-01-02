@@ -34,8 +34,29 @@ export class World {
   heightAt(x, z) {
     const fx = (x + this.half) / this.cell, fz = (z + this.half) / this.cell;
     const ix = Math.floor(fx), iz = Math.floor(fz);
-    if (ix < 0 || iz < 0 || ix >= this.N || iz >= this.N) return -40;
+    if (ix < 0 || iz < 0 || ix >= this.N || iz >= this.N) return this.edge ? this.outerHeight(x, z) : -40;
     return this.gridHeight(ix, iz, fx - ix, fz - iz);
+  }
+  // the sea floor beyond the height map: whatever stands at the map's border (also an island cut by it) slopes down into the
+  // deep. Only used once the world is finished (edge is set), so the generator itself never sees it.
+  outerHeight(x, z) {
+    const h = this.half, cx = clamp(x, -h, h), cz = clamp(z, -h, h), d = Math.hypot(x - cx, z - cz), side = Math.abs(x) > h && Math.abs(z) <= h ? 1 : 0;
+    const at = q => { const fx = (clamp(side ? cx : cx + q, -h, h) + h) / this.cell, fz = (clamp(side ? cz + q : cz, -h, h) + h) / this.cell, ix = Math.min(this.N - 1, Math.floor(fx)), iz = Math.min(this.N - 1, Math.floor(fz)); return this.gridHeight(ix, iz, fx - ix, fz - iz); };
+    let e = 0; for (let k = -3; k <= 3; k++) e += at(k * d * (Math.abs(x) > h && Math.abs(z) > h ? 0 : .3)) * [4, 3, 2, 1][Math.abs(k)] / 16;      // farther out, hills round off sideways too
+    const k = smooth(0, this.outerWidth(cx, cz, e), d), y = lerp(e, WORLD.seaFloor, k), w = Math.sin(x * .047 + Math.sin(z * .031) * 1.7) * Math.cos(z * .053 + Math.sin(x * .029) * 1.9) + .5 * Math.sin(x * .13 + z * .09) * Math.sin(z * .12 - x * .07);
+    return y + w * 4 * k * (1 - k) * (2.5 + Math.max(0, e) * .22);      // humps and gullies on the way down
+  }
+  outerWidth(cx, cz, e) { return 95 + Math.max(0, e) * 2.2 + 22 * Math.sin(cx * .021 + cz * .017) + 9 * Math.sin(cx * .067 - cz * .059); }
+  // the invisible wall: a circle beyond every island, on the sea and in the sky
+  findEdge() {
+    let far = 1500; const { V, H, N, cell, half } = this;
+    for (let iz = 0; iz < V; iz++) for (let ix = 0; ix < V; ix++) {
+      const h = H[iz * V + ix]; if (h <= 0) continue; const x = ix * cell - half, z = iz * cell - half;
+      far = Math.max(far, Math.hypot(x, z));
+    }
+    for (let k = -half; k <= half; k += 16) for (let d = 16; d < 400; d += 24) for (const [x, z] of [[k, -half - d], [k, half + d], [-half - d, k], [half + d, k]]) if (this.outerHeight(x, z) > 0) far = Math.max(far, Math.hypot(x, z));
+    for (const s of this.sites.sky) far = Math.max(far, Math.hypot(s.x, s.z) + s.r);
+    this.edge = Math.ceil(far + WORLD.edgeMargin);
   }
   gridHeight(ix, iz, tx, tz) {
     const V = this.V, H = this.H, N = this.N;
@@ -58,6 +79,7 @@ export class World {
     return w > 0 ? w : 0;
   }
   biomeAt(x, z) {
+    if (this.edge && Math.max(Math.abs(x), Math.abs(z)) > this.half && this.outerHeight(x, z) < 0) return 'ocean';
     const ix = clamp(Math.round((x + this.half) / this.cell), 0, this.N), iz = clamp(Math.round((z + this.half) / this.cell), 0, this.N);
     return BIOMES[this.B[iz * this.V + ix]].id;
   }
@@ -614,7 +636,7 @@ export async function generateWorld(seed, onProgress = () => { }) {
   // placed last, from its own random numbers, so everything else in an existing world stays where it was
   { const gr = rng(seed * 131 + 17), GR = 125, cands = [];
     const sea = (x, z, R) => { for (let k = 0; k < 24; k++) { const a = k / 24 * TAU; for (const f of [0, .5, 1]) if (w.heightAt(x + Math.cos(a) * R * f, z + Math.sin(a) * R * f) > -2) return false; } return true; };
-    for (const lim of [1060, 1160, 1260]) for (let tries = 0; tries < 900 && cands.length < 40; tries++) {   // well inside the storm; further out only if the sea is all out there
+    for (const lim of [1060, 1160, 1260]) for (let tries = 0; tries < 900 && cands.length < 40; tries++) { // well inside the world; further out only if the sea is all out there
       if (tries === 0 && cands.length) break;
       const a = gr() * TAU, rr = Math.sqrt(gr()) * (lim - GR), x = Math.cos(a) * rr, z = Math.sin(a) * rr;
       if (!sea(x, z, lim < 1200 ? GR * .7 : GR + 50) || !farFrom(x, z, S.sky, GR + 260)) continue;
@@ -626,6 +648,7 @@ export async function generateWorld(seed, onProgress = () => { }) {
     for (let tries = 0; !c && tries < 900; tries++) { const a = gr() * TAU, rr = Math.sqrt(gr()) * 900, x = Math.cos(a) * rr, z = Math.sin(a) * rr; if (farFrom(x, z, S.sky, GR + 260)) c = { x, z }; }   // no sea at all: over the land then
     if (c) S.sky.push({ kind: 'sky', great: true, x: c.x, z: c.z, r: GR, y: 205 + gr() * 25, name: placeName(gr) + ' the Great', rot: gr() * TAU });
   }
+  w.findEdge();
   onProgress('Ready', 1);
   return w;
 }

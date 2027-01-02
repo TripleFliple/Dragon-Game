@@ -348,7 +348,7 @@ export class Interiors {
     this.cur = pl; this.portal = p; this.pos = new THREE.Vector3(sp.x, floorZ(pl, sp.x, sp.z), sp.z); this.vy = 0; this.yaw = sp.yaw; this.pitch = -.1; this.seen = new Set(); this.ground = true;
     g.inside = this;
     const D = g.dragon; if (D) { this.oldParent = D.g.parent; pl.scene.add(D.g); D.g.visible = true; this.hide(D, true); D.g.rotation.set(0, this.yaw, 0); }
-    g.toast(p.name || def.name, 2.2);
+    if (p.place !== 'home' && p.place !== 'burrow') g.toast(p.name || def.name, 2.2);
   }
   exit(id) {
     const g = this.g, p = this.portals.find(q => q.id === id && (q.seed === undefined || q.seed === this.portal.seed)) || this.portal; this.cur = null; g.inside = null; this.cool = 2;
@@ -379,7 +379,7 @@ export class Interiors {
     for (const c of pl.cells) if (c.msg && !this.seen.has(c) && within(c, p.x, p.z, 1)) { this.seen.add(c); g.toast(c.msg, 3.5); }
     for (const fd of pl.food) if (fd.mesh.visible && Math.hypot(p.x - fd.x, p.z - fd.z) < (fd.r || .7 + size * .6) && S.food < 98) {
       fd.mesh.visible = false; if (fd.also) fd.also.visible = false; S.food = Math.min(100, S.food + 18); S.full = Math.min(180, (S.full || 0) + 36); if (S.stage < 2) S.growth += 12 * GROW.meal; pl.fx.emit(fd.mesh.position, ['#ffe27a', '#ffffff'], 12, 1.5, .12, .6, 1);
-      g.toast({ apple: 'Crunch! A juicy apple', bread: 'Warm bread, yum!', roast: 'A tasty roast!', cheese: 'Cheese! Delicious', grapes: 'Sweet grapes', mushroom: 'The glowing mushroom tastes like honey' }[fd.kind] || 'Yum!', 1.6); g.sound && g.sound(660, .1, 'sine', .05); }
+      g.sound && g.sound(660, .1, 'sine', .05); }
     for (const q of pl.pickups) if (!q.taken && Math.hypot(p.x - q.x, p.z - q.z) < q.r + size * .5) {
       if (P.carry.filter(i => !i.quest).length >= 3) { if (!q.full) { g.toast('Your claws are full. Take your treasures to your nest first.', 2.5); q.full = true; } continue; }
       q.taken = true; P.carry.push({ name: q.give[0], kind: q.give[1] }); g.toast(`You found a ${q.give[0].toLowerCase()}! Take it to your nest.`, 3); pl.fx.emit(new THREE.Vector3(q.x, 1.2, q.z), ['#ffd86a', '#ffffff'], 40, 3, .2, 1.2, 1); }
@@ -409,14 +409,14 @@ export class Interiors {
     this.aim = this.target(); OUT.begin(pl.scene, this.aim && this.aim.o); if (pl.chest && OUT.obj === pl.chest) OUT.object(pl.chest.g);
     if (pl.rats) pl.rats.update(this, dt, g.T);
     if (pl.chest) { const c = pl.chest, near = Math.hypot(p.x - c.x, p.z - c.z) < c.r + size * .7; c.open = lerp(c.open, near ? 1 : 0, 1 - Math.exp(-dt * 5)); c.lid.rotation.x = -1.25 * c.open; }
-    if (ctrl.grabPressed) { const t = this.aim; if (t) t.act(); else g.toast('Nothing to grab here', 1.2); }
+    if (ctrl.grabPressed) { const t = this.aim; if (t) t.act(); }
     // hunger and growing up go on inside too; growing up waits until you are back outside
     g.player.survival(dt);
   }
   // what Grab does in here: catch a rat, open your chest, or curl up in your bed
   target() {
     const pl = this.cur, p = this.pos, g = this.g, size = g.P.size; if (!pl) return null;
-    if (pl.rats) { const o = pl.rats.nearest(p, this.yaw, 2 + size * 1.1); if (o) return { label: 'Eat', o, act: () => { o.alive = false; o.t = 12 + Math.random() * 10; pl.fx.emit(new THREE.Vector3(o.x, .4, o.z), ['#ffffff', '#d9cabb'], 12, 2, .12, .5, 3); g.feed(16, 0, 14, 'Caught a rat!', '#d9cabb'); } }; }
+    if (pl.rats) { const o = pl.rats.nearest(p, this.yaw, 2 + size * 1.1); if (o) return { label: 'Eat', o, act: () => { o.alive = false; o.t = 12 + Math.random() * 10; pl.fx.emit(new THREE.Vector3(o.x, .4, o.z), ['#ffffff', '#d9cabb'], 12, 2, .12, .5, 3); g.feed(16, 0, 14, '#d9cabb'); } }; }
     if (pl.chest && Math.hypot(p.x - pl.chest.x, p.z - pl.chest.z) < pl.chest.r + size * .7) return { label: 'Open', o: pl.chest, act: () => g.openChest(() => burrowHoard(pl, g.save.chest || [])) };
     if (pl.bed && Math.hypot(p.x - pl.bed.x, p.z - pl.bed.z) < pl.bed.r + size * .4) return { label: 'Sleep', act: () => g.sleep('your burrow') };
     return null;

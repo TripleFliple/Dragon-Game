@@ -4,7 +4,6 @@
 
 import { caveMouth } from './caves.js';
 import { TAU, rng, personName } from './core.js';
-import { WORLD } from './config.js';
 import { dressUp } from './wardrobe.js';
 import { mergePieces, propModels, variantsOf } from './models.js';
 import { IslandSolid } from './islands.js';
@@ -87,7 +86,7 @@ export function buildSettlements(world, scene, colliders) {
   };
   const DIRT = [98, 86, 68], CITYGROUND = [108, 103, 96];   // ground colours are stored 0-255
   const streets = []; // cobble strips: [x0, z0, x1, z1, width]
-  const SAFE = WORLD.stormRadius - 75;                                  // the storm starts pushing 60 inside its wall: islands stay within this
+  const SAFE = 1425;                                                    // floating islands stay within this (never change it: islands would move in saved worlds)
   // no mountain top may poke through a floating island: lift the island until its grass is clear
   const lift = (x, z, R, y) => { for (let q = 0; q < 48; q++) { const a = q / 16 * TAU, e = R * (.35 + .4 * Math.floor(q / 16)); y = Math.max(y, world.heightAt(x + Math.cos(a) * e, z + Math.sin(a) * e) + R * .8); } return y; };
   for (const s of world.sites.sky) if (!s.great) s.y = lift(s.x, s.z, s.r, s.y);

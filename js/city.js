@@ -96,6 +96,6 @@ export class SeaCity {
     this.uni.t.value = g.T; const o = this.o, T = g.T;
     this.fishes.forEach((f, i) => { const s = this.schools[f.s], a = s.a + T * s.v + f.o * .5, R = s.r + f.d + Math.sin(T * .6 + f.p) * .8, dir = s.v > 0 ? 1 : -1; o.position.set(Math.cos(a) * R, s.y + f.y + Math.sin(T * .5 + f.p) * .6, Math.sin(a) * R); o.rotation.set(0, (dir > 0 ? -a : Math.PI - a) + Math.sin(T * 9 + f.p) * .16, 0); o.scale.setScalar(f.k); o.updateMatrix(); this.fish.setMatrixAt(i, o.matrix); }); this.fish.instanceMatrix.needsUpdate = true;
     this.jellies.forEach((j, i) => { const b = Math.sin(T * 1.7 + j.p); o.position.set(j.x + Math.sin(T * .13 + j.p) * 5, j.y + Math.sin(T * .21 + j.p) * 4 + b * .3, j.z + Math.cos(T * .11 + j.p) * 5); o.rotation.set(Math.sin(T * .4 + j.p) * .2, T * .1, 0); o.scale.set(j.k * (1 + b * .13), j.k * (1 - b * .12), j.k * (1 + b * .13)); o.updateMatrix(); this.jelly.setMatrixAt(i, o.matrix); }); this.jelly.instanceMatrix.needsUpdate = true;
-    if (d < 95 && under) { const s = g.save.visited || (g.save.visited = []); if (!s.includes('city')) { s.push('city'); g.toast('You found the dragon city under the sea!', 4); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => g.sound(f, .3, 'sine', .05), i * 160)); } }
+    if (d < 95 && under) { const s = g.save.visited || (g.save.visited = []); if (!s.includes('city')) { s.push('city'); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => g.sound(f, .3, 'sine', .05), i * 160)); } }
   }
 }

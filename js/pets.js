@@ -87,7 +87,7 @@ export class Pets {
       if (p.mine) {
         const i = slot++;
         if (Math.hypot(p.x - P.pos.x, p.z - P.pos.z) > 90 && p.state !== 'ride') { if (ride) p.state = 'ride'; else this.beside(p, i); }
-        if (ride && p.state !== 'ride' && p.state !== 'up') { p.state = 'up'; p.hop = 0; p.from = [p.x, p.y, p.z]; if (!p.told) { p.told = true; g.hint('petride', `${p.name} hops onto your back!`, 2); } }
+        if (ride && p.state !== 'ride' && p.state !== 'up') { p.state = 'up'; p.hop = 0; p.from = [p.x, p.y, p.z]; if (!p.told) { p.told = true; } }
         if (!ride && this.downT <= 0 && (p.state === 'ride' || p.state === 'up')) { p.state = 'down'; p.hop = 0; this.seatPos(i, this.v); p.from = [this.v.x, this.v.y, this.v.z]; const a = P.yaw + Math.PI * .5 * (i % 2 ? 1 : -1) + (i === 2 ? Math.PI * .5 : 0), d = 1.2 + P.size * 1.1; p.to = [P.pos.x + Math.sin(a) * d, P.pos.z + Math.cos(a) * d]; }
         if (p.state === 'up') {      // a quick leap up onto the back
           p.hop = Math.min(1, p.hop + dt / .32); this.seatPos(i, this.v); const h = p.hop;
@@ -156,7 +156,7 @@ export class Unicorns {
       const known = this.known(G); let near = 1e9, first = null;
       for (const u of G.herd) { const d = Math.hypot(u.x - P.pos.x, u.z - P.pos.z); if (d < near) { near = d; first = u; } }
       if (near < 40 && calm) G.trust = Math.min(1, G.trust + dt / (known ? 1.5 : 5)); else if (sp > 9 && near < 40) G.trust = Math.max(0, G.trust - dt); else G.trust = Math.max(0, G.trust - dt * .05);
-      if (near < 60 && !known) g.hint('uni', 'Unicorns! They are shy. Stay still and let them come to you.', 4);
+      if (near < 45 && !known && first && Math.abs(first.y - P.pos.y) < 12) g.hint('uni', 'Unicorns! They are shy. Stay still and let them come to you.', 4);
       const scare = !g.S.dead && ((!known && near < 24 && sp > 7) || near < 15 && sp > 16 || (g.dragon && g.dragon.breathing && near < 22));
       for (const u of G.herd) {
         const dx = P.pos.x - u.x, dz = P.pos.z - u.z, d = Math.hypot(dx, dz), gx = G.x - u.x, gz = G.z - u.z, gd = Math.hypot(gx, gz); let speed = 0, want = null, graze = 0, look = 0; u.t -= dt; u.rear = Math.max(0, u.rear - dt);

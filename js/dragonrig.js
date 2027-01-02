@@ -323,7 +323,10 @@ export function animRig(R, dt, mode, speed, show, size) {
   // 4. legs: drawn up under the body in flight, swinging softly with each beat; reach down to land
   // diving down close to the ground: the front legs reach out of the dive to land on the front feet first
   S.land = clamp(spring(sp, 'land', mode === 'dive' || (flying && S.dive > .05) ? (R.landNear || 0) : 0, ground ? .9 : 2.4, 1, dt), 0, 1) || 0;
-  const air = S.air, land = S.land;
+  // swimming: the legs hang in the water the same way, and the kicks quicken with speed
+  const sw = S.swim = clamp(spring(sp, 'swim', swim ? 1 : 0, .8, 1, dt), 0, 1), push = smoothstep(.2, 4, swim ? speed : 0);
+  S.kick = (S.kick || 0) + dt * (2.2 + 4.3 * push);
+  const air = Math.max(S.air, sw), land = S.land;
   for (const [side, sg] of [['l', 1], ['r', -1]]) {
     const swing = beat * Math.sin(ang - 1.6 + (sg > 0 ? 0 : .3));
     add(B['thigh_' + side], TUCK.thigh * air + swing * .12 * air + reach * .35, 0, 0);
@@ -340,6 +343,10 @@ export function animRig(R, dt, mode, speed, show, size) {
       add(B[`${kind}_toe${k}_1_${side}`], (TUCK.digits[kind] + flex) * da, 0, 0);
       add(B[`${kind}_toe${k}_2_${side}`], (TUCK.digits[kind] * 1.2 + flex) * da, 0, 0);
     }
-    if (swim) { const p = Math.sin(t * 4.5 + (sg > 0 ? 0 : Math.PI)) * .5; add(B['thigh_' + side], -.4 + p, 0, 0); add(B['upperarm_' + side], .4 - p, 0, 0); }
+    if (sw > .001) { // paddling: the legs hang and trail as in flight, and kick in turn; each joint follows a little after the one above it
+      const a = S.kick + (sg > 0 ? 0 : Math.PI), b = a + Math.PI * .5, K = sw * (.55 + .45 * push), c = (q, lag) => Math.sin(q - lag) + .18 * Math.sin(2 * (q - lag) + .6);
+      add(B['thigh_' + side], K * .42 * c(a, 0), 0, 0); add(B['shin_' + side], K * .40 * c(a, .9), 0, 0); add(B['hindfoot_' + side], K * .34 * c(a, 1.6), 0, 0); add(B['hindtoes_' + side], K * .22 * c(a, 2.2), 0, 0);
+      add(B['upperarm_' + side], K * .30 * c(b, 0), 0, 0); add(B['forearm_' + side], K * .28 * c(b, .9), 0, 0); add(B['forefoot_' + side], K * .24 * c(b, 1.6), 0, 0);
+    }
   }
 }

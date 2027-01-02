@@ -6,7 +6,7 @@ import { WORLD } from './config.js';
 import { makeTreeGeometry, FRUIT_COLOR, propModels, variantsOf, WIND } from './models.js';
 import { NOWATER } from './worldgen.js';
 import { makeWaterMaterial } from './water.js';
-const THREE = window.THREE;
+const THREE = window.THREE, clamp01 = v => Math.max(0, Math.min(1, v));
 
 export class Terrain {
   constructor(world, scene, quality, foodGrid) {
@@ -36,12 +36,36 @@ export class Terrain {
     this.treeGeo = {};
     // sea plane follows the camera so it reaches the horizon
     this.sea = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), this.waterMat); this.sea.rotation.x = -Math.PI / 2; this.sea.renderOrder = 1; scene.add(this.sea);
+    this.buildOuterFloor();
     // lava lakes in craters
     for (const v of world.sites.volcanoes) {
       const lava = new THREE.Mesh(new THREE.CircleGeometry(v.crater * .9, 24), new THREE.MeshBasicMaterial({ color: '#ff6a1a' }));
       lava.rotation.x = -Math.PI / 2; lava.position.set(v.x, v.lavaY, v.z); this.group.add(lava);
     }
     this.frame = 0;
+  }
+  // the sea floor beyond the height map (World.outerHeight), one mesh per side with a rounded corner; drawn only when near
+  buildOuterFloor() {
+    const w = this.w, { V, N, C, H, cell, half } = w, ROWS = [0, 4, 9, 15, 22, 31, 42, 55, 70, 88, 110, 140, 180, 230, 300, 380, 900], R = ROWS.length, deep = [C[0], C[1], C[2]], sand = [217, 197, 138];
+    this.outer = [];
+    for (let s = 0; s < 4; s++) {
+      const a0 = s * Math.PI / 2, rim = [];      // each side runs along the border, then fans round the corner at its end
+      for (let k = 0; k <= N; k++) { const g = [[k, 0], [N, k], [N - k, N], [0, N - k]][s]; rim.push([g[0], g[1], a0 - Math.PI / 2]); }
+      const last = rim[N]; for (let q = 1; q <= 10; q++) rim.push([last[0], last[1], a0 - Math.PI / 2 + q / 10 * Math.PI / 2]);
+      const P = [], K = [], UV = [], Nn = [], idx = [], n = rim.length, E = 3;
+      rim.forEach(([ix, iz, a]) => {
+        const i = iz * V + ix, x0 = ix * cell - half, z0 = iz * cell - half, wd = w.outerWidth(x0, z0, H[i]), ca = Math.cos(a), sa = Math.sin(a);
+        for (const d of ROWS) {
+          const x = x0 + ca * d, z = z0 + sa * d, h = d ? w.outerHeight(x, z) : H[i], k = clamp01(d / wd), u = h < 3 && H[i] > 0 ? clamp01((3 - h) / 2.5) : 0;
+          P.push(x, h, z); UV.push(x / 7, z / 7);
+          for (let c = 0; c < 3; c++) { const e = C[i * 3 + c] * (1 - u) + sand[c] * u; K.push((e + (deep[c] - e) * k * k) / 255); }
+          const nx = w.heightAt(x - E, z) - w.heightAt(x + E, z), nz = w.heightAt(x, z - E) - w.heightAt(x, z + E), l = Math.hypot(nx, 2 * E, nz); Nn.push(nx / l, 2 * E / l, nz / l);
+        }
+      });
+      for (let k = 0; k < n - 1; k++) for (let r = 0; r < R - 1; r++) { const i = k * R + r; idx.push(i, i + R, i + 1, i + 1, i + R, i + R + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(K, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+      g.setIndex(idx); g.computeBoundingSphere(); const m = new THREE.Mesh(g, this.mat); m.visible = false; this.group.add(m); this.outer.push(m);
+    }
   }
   buildChunkGeo(c, step) {
     const w = this.w, V = w.V, H = w.H, C = w.C, n = WORLD.chunkCells / step, ix0 = c.cx * WORLD.chunkCells, iz0 = c.cz * WORLD.chunkCells;
@@ -259,6 +283,7 @@ export class Terrain {
     const q = this.q, lodD = q.lod;
     this.sea.position.set(camPos.x, 0, camPos.z); this.sea.scale.setScalar(1 + Math.max(0, camPos.y - 300) / 400); // the sea always reaches the horizon
     let built = 0; const up = Math.max(0, camPos.y - 150);
+    const hf = this.w.half, seen = lodD[2] + up * 2.2, O = this.outer; O[0].visible = camPos.z < seen - hf; O[1].visible = camPos.x > hf - seen; O[2].visible = camPos.z > hf - seen; O[3].visible = camPos.x < seen - hf;
     const order = this.chunks.map(c => [c, Math.hypot(c.x - camPos.x, c.z - camPos.z)]).sort((a, b) => a[1] - b[1]);
     for (const [c, d0] of order) {
       const d = Math.max(0, d0 - this.CS * .7);

@@ -56,7 +56,11 @@ button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #alt{font-size:12px;font-weight:800;color:#fff;text-shadow:0 1px 3px #000c}
 #info{position:absolute;left:50%;top:calc(8px + env(safe-area-inset-top));transform:translateX(-50%);display:grid;justify-items:center;gap:2px;width:max-content;max-width:calc(100vw - 380px);text-align:center;font-weight:700;font-size:13px;line-height:1.25;color:#fff;text-shadow:0 1px 3px #000c}
 #quest{background:#140f2840;border-radius:12px;padding:3px 10px}
-#here{opacity:0;transition:opacity .6s}#here.show{opacity:1}
+/* the name of the town or castle you land in */
+#place{position:absolute;left:50%;top:13%;transform:translateX(-50%);display:flex;align-items:center;gap:.3em;width:max-content;max-width:92vw;color:#fff8e0;font-weight:900;font-size:clamp(26px,5.2vw,46px);line-height:1.1;text-align:center;text-shadow:0 2px 0 #2b2140,0 0 10px #2b2140cc,0 3px 14px #000a;opacity:0;pointer-events:none}
+#place i{font-style:normal}
+#place.show{animation:place 2.8s ease-out both}
+@keyframes place{0%{opacity:0;transform:translateX(-50%) scale(.7)}9%{opacity:1;transform:translateX(-50%) scale(1.06)}14%,80%{opacity:1;transform:translateX(-50%)}100%{opacity:0;transform:translateX(-50%)}}
 #mine{position:absolute;right:calc(112px + env(safe-area-inset-right));top:calc(58px + env(safe-area-inset-top));display:grid;gap:5px;padding:6px;border-radius:14px;background:#140f2833}
 #mine[hidden]{display:none}
 #items,#pals{display:grid;grid-template-columns:repeat(3,44px);gap:4px}
@@ -104,7 +108,7 @@ body.swapped #bBreath{right:auto;left:24px}
 .soft{min-height:46px;border-radius:14px;background:#0000000f;font-weight:700;padding:4px 12px}
 .keys{text-align:left;font-size:14px;margin-top:10px;line-height:1.45}
 .note{font-size:13px;opacity:.7;margin-top:8px}
-@media (prefers-reduced-motion:reduce){.bar b,#toast{transition:none}.slot.pop{animation:none}}
+@media (prefers-reduced-motion:reduce){.bar b,#toast{transition:none}.slot.pop{animation:none}@keyframes place{0%,80%{opacity:1}100%{opacity:0}}}
 /* ---- v2 additions ---- */
 #load>div{display:grid;gap:10px;justify-items:center}
 .lbar{width:min(320px,70vw);height:14px;border-radius:8px;background:#0000001a;overflow:hidden}

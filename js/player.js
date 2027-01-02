@@ -2,7 +2,7 @@
 // growth, grabbing (eat, drink, talk, rest, carry), breath, death and the nest.
 
 import { TAU, clamp, lerp, angLerp } from './core.js';
-import { WORLD, STAGES, POWERS, abilities, PARTS, GROW, JUMP } from './config.js';
+import { STAGES, POWERS, abilities, PARTS, GROW, JUMP } from './config.js';
 import { collide } from './settlements.js';
 const THREE = window.THREE;
 const V3 = THREE.Vector3;
@@ -186,11 +186,12 @@ export class Player {
         P.pos.x += cq.x - bx; P.pos.z += cq.z - bz;
       }
     }
-    // storm at the edge of the world
-    const r = Math.hypot(P.pos.x, P.pos.z), RS = WORLD.stormRadius;
-    if (r > RS - 60) {
-      const k = (r - (RS - 60)) / 60; P.pos.x -= P.pos.x / r * k * k * 18 * dt; P.pos.z -= P.pos.z / r * k * k * 18 * dt; g.hint('storm', 'A big storm! The wind pushes you back', 2.5);
-      if (r > RS) { S.health -= 10 * dt; S.lastHurt = 'storm'; } if (r > RS + 20) { P.pos.x *= (RS + 20) / r; P.pos.z *= (RS + 20) / r; }
+    // an invisible wall far out at sea, on every side and at every height: the last stretch slows the dragon softly to a stop
+    const r = Math.hypot(P.pos.x, P.pos.z), RE = w.edge;
+    if (r > RE - 60) {
+      const nx = P.pos.x / r, nz = P.pos.z / r, out = P.vel.x * nx + P.vel.z * nz, most = Math.max(0, RE - r) * 1.2;
+      if (out > most) { P.vel.x -= nx * (out - most); P.vel.z -= nz * (out - most); }
+      if (r > RE) { P.pos.x = nx * RE; P.pos.z = nz * RE; }
     }
     P.maxY = Math.max(P.maxY, P.pos.y);
     // melt ice floes
@@ -255,7 +256,6 @@ export class Player {
     if (S.food <= 0 || S.water <= 0) { S.health -= 1.2 * dt; S.lastHurt = S.food <= 0 ? 'food' : 'water'; g.hint('starve' + S.lastHurt, S.lastHurt === 'food' ? 'So hungry! Find food fast' : 'So thirsty! Find water fast', 2.5); }
     else if (S.oxy <= 0) { S.health -= 12 * dt; S.lastHurt = 'oxy'; }
     else if (S.food > 30 && S.water > 50) S.health = Math.min(100, S.health + 3 * dt);
-    if (S.food < 25) g.hint('lowfood', 'Getting hungry. Look for fruit, small animals or fish', 2.5);
     if (S.stage < 2 && S.food > 40 && S.water > 40) S.growth += GROW.passive * dt;   // slow on its own: eating is what makes a dragon grow
     if (S.stage < 2 && S.growth >= 100) {
       if (g.inside) { S.growth = 100; if (!g.growWait) { g.growWait = true; g.toast("It's time to grow up and fly away.", 4); } }   // grows once back outside
@@ -287,7 +287,7 @@ export class Player {
     this.refresh(); S.oxy = this.A.oxy;
     P.pos.set(n.x, n.y + .12, n.z); P.vel.set(0, 0, 0); P.mode = 'ground'; P.tree = null; P.yaw = 0;
     g.applyStage();
-    for (const k of ['oxy', 'starvefood', 'starvewater', 'lowfood', 'lowwater', 'storm', 'fall', 'wings']) delete g.seen[k];
+    for (const k of ['oxy', 'starvefood', 'starvewater', 'fall']) delete g.seen[k];
   }
 
   // ---------- breath ----------

@@ -107,11 +107,11 @@ export class Boats {
     for (let t = 0; t < 2500 && !this.list.length; t++) { const a = r() * TAU, d = r.range(200, 1250), x = Math.cos(a) * d, z = Math.sin(a) * d; if (this.room(x, z, 60, 7)) add('big', x, z, 0); }
     let k = 0; for (let t = 0; t < 6000 && k < 11; t++) { const h = homes[Math.floor(r() * homes.length)], a = r() * TAU, d = h.r + r.range(30, 260), x = h.x + Math.cos(a) * d, z = h.z + Math.sin(a) * d; if (Math.hypot(x, z) < 1300 && this.room(x, z, 26, 3.2) && free(x, z, 85)) add('small', x, z, k++); }
   }
-  depth(x, z) { const w = this.g.world, L = w.waterAt(x, z); return Math.abs(x) > w.half - 4 || Math.abs(z) > w.half - 4 || Math.abs(L) > .4 ? -5 : L - w.heightAt(x, z); }     // only the sea, never rivers or lakes higher up
+  depth(x, z) { const w = this.g.world, L = w.waterAt(x, z); return Math.abs(L) > .4 ? -5 : L - w.heightAt(x, z); }     // only the sea, never rivers or lakes higher up
   room(x, z, R, need) { for (const d of [0, .5, 1]) for (let k = 0; k < (d ? 10 : 1); k++) if (this.depth(x + Math.cos(k * .628) * R * d, z + Math.sin(k * .628) * R * d) < need) return false; return true; }
-  // how far a boat can go on a heading before the water gets shallow, the storm begins, or another boat is in the way
+  // how far a boat can go on a heading before the water gets shallow, the world ends, or another boat is in the way
   clear(b, yaw, max) {
-    const big = b.type === 'big', need = big ? 6 : 2.4, half = big ? 9 : 2.4, s = Math.sin(yaw), c = Math.cos(yaw), st = big ? 7 : 3.5, C = this.g.world.sites.seaCity; for (let d = b.R * .6; d <= max; d += st) for (const o of [-half, 0, half]) { const x = b.x + s * d + c * o, z = b.z + c * d - s * o; if (this.depth(x, z) < need || Math.hypot(x, z) > 1375) return Math.max(0, d - b.R); }
+    const big = b.type === 'big', need = big ? 6 : 2.4, half = big ? 9 : 2.4, s = Math.sin(yaw), c = Math.cos(yaw), st = big ? 7 : 3.5, W = this.g.world, far = this.driving === b ? W.edge - 60 : Math.max(1375, Math.hypot(b.x, b.z) + 1); for (let d = b.R * .6; d <= max; d += st) for (const o of [-half, 0, half]) { const x = b.x + s * d + c * o, z = b.z + c * d - s * o; if (this.depth(x, z) < need || Math.hypot(x, z) > far && Math.hypot(x, z) > Math.hypot(b.x, b.z)) return Math.max(0, d - b.R); }
     for (const q of this.list) if (q !== b) { const dx = q.x - b.x, dz = q.z - b.z, al = dx * s + dz * c, ac = Math.abs(dx * c - dz * s); if (al > 0 && al < max + q.R && ac < half + q.R * .7) return Math.max(0, al - b.R - q.R * .8 - 4); } return max;
   }
   sail(b, dt) {
@@ -173,7 +173,7 @@ export class Boats {
       }
       const p = this.world(b, x, z); pos.x = p[0]; pos.z = p[1];
     }
-    if (main) { if (on && on !== this.on) { const g = this.g; if (on.type === 'big') g.hint('deck', `Welcome aboard ${on.name}! Walk up to the wheel at the back to steer.`, 4); else g.hint('little', 'The little boat rocks under you!', 2); } this.on = on; }
+    if (main) { if (on && on !== this.on) { const g = this.g; if (on.type === 'big') g.hint('deck', `Welcome aboard ${on.name}! Walk up to the wheel at the back to steer.`, 4); } this.on = on; }
     return floor;
   }
   target() {
@@ -183,7 +183,7 @@ export class Boats {
     return null;
   }
   steer(b) { const g = this.g; this.driving = b; g.camPitch = .42; g.sound(330, .2, 'triangle', .06); setTimeout(() => g.sound(440, .25, 'triangle', .06), 160); g.toast('You are the captain! Push the stick up to sail, left and right to turn. Tap Jump to let go.', 4.5); }
-  leave() { const b = this.driving; this.driving = null; if (b) { b.head = b.yaw; b.think = 1; b.hx = b.x; b.hz = b.z; this.g.toast('The crew takes the wheel again.', 2); } }
+  leave() { const b = this.driving; this.driving = null; if (b) { b.head = b.yaw; b.think = 1; b.hx = b.x; b.hz = b.z; } }
   talk(h) {
     const g = this.g, ui = g.ui, b = h.boat, bye = () => { h.state = 'idle'; ui.close('ovTalk'); }; h.state = 'talk'; const big = b.type === 'big', L = big ? ['Ahoy, dragon! Come aboard any time.', 'With a dragon on deck, no storm can scare us!', 'They say a whole city of dragons lies under these waters.', 'We sail from shore to shore, but never too close. Rocks, you know.'] : ['Lovely day for sailing! Mind the mast, big wings!', 'I nearly caught a fish as long as your tail!', 'Easy there! You are a bit heavy for my little boat.'], o = [];
     if (big && !this.driving) o.push({ label: 'May I steer the ship?', fn: () => { bye(); const p = this.world(b, 0, -20.2); g.P.pos.set(p[0], b.y + Q_Y, p[1]); g.P.mode = 'ground'; this.on = b; b.lx = 0; b.lz = -20.2; this.steer(b); } }); if ((g.T - (b.snackT ?? -999)) > 150) o.push({ label: 'Have you got any fish?', fn: () => { bye(); b.snackT = g.T; g.feed(30, 0, 12, `${h.name} throws you a big fish!`, '#9fd8ff'); } }); o.push({ label: 'Bye!', fn: bye }); ui.talk(`${h.name} of ${b.name}`, big ? (h.role === 'captain' ? 'Captain' : 'Sailor') : 'Sailing for fun', L[Math.floor(Math.random() * L.length)], o);

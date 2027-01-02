@@ -47,6 +47,11 @@ One realistic dragon with every part from the hatching screen (wings, legs, tail
 - Weather by region, day and night, minimap and big map, treasures to carry home,
   dropped bag on death, build a nest anywhere, autosave.
 
+## World edge and messages
+
+- The world is a circle (`World.edge`, 200 m past the farthest island) with an invisible wall. Beyond the height map, `outerHeight` slopes the ground into the sea.
+- `game.hint` shows a how-to message once ever; warnings once in each life. Town names (`arrive` in `js/main.js`) show on landing or walking in, never while flying.
+
 ## Code map
 
 | File | What it does |

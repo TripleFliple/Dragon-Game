@@ -686,7 +686,7 @@ function frame(now) {
     const cn = uw ? city.near(cam.position) : 0; scene.fog.color.copy(uw ? FOG_SEA : fogC); if (cn) scene.fog.color.lerp(FOG_CITY, cn); if (flash > 0) scene.fog.color.lerp(new THREE.Color('#ffffff'), flash * .5);
     const up = Math.max(0, cam.position.y - 150), far = Q.view + 500 + up * 3;  // the higher you fly, the more of the world you see
     if (Math.abs(cam.far - far) > 20) { cam.far = far; cam.updateProjectionMatrix(); }
-    scene.fog.near = uw ? 2 : Q.fog * .12 + up * .9; scene.fog.far = uw ? 62 + 118 * cn : Q.fog * 1.1 * (1 - storm * .5) + up * 2.4; scene.background.copy(scene.fog.color); sky.dome.visible = !uw;
+    scene.fog.near = uw ? 14 : Q.fog * .12 + up * .9; scene.fog.far = uw ? 250 + 50 * cn : Q.fog * 1.1 * (1 - storm * .5) + up * 2.4; scene.background.copy(scene.fog.color); sky.dome.visible = !uw;
     city.update(dt, cam.position); flats.update(cam.position, sky);
     terrain.waterMat.update(game.paused ? 0 : dt, scene.fog, uw ? null : sky);
     if (!game.paused) { fx.update(dt, pxScale); weather.update(dt, cam, game.T, pxScale); }

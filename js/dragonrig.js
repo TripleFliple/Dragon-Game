@@ -69,6 +69,26 @@ function wearSkin(m, cover) {
 }
 const FINISH = { scales: [.48, 1.5], fur: [.92, 1.2], feathers: [.8, 1.4], slick: [.2, .8] }; // roughness, relief
 
+// Flippers replace the paws: the paw under them (and any fur or feathers on it) is drawn in to a small stump inside the flipper
+// and moves with it, so no toe or heel pokes through. Worked out once per mesh; other feet use the untouched shape.
+const stumps = new WeakMap();
+function pawInFlipper(o) {
+  const src = o.geometry; let g = stumps.get(src);
+  if (!g) {
+    const P = src.attributes.position.clone(), J = src.attributes.skinIndex.clone(), W = src.attributes.skinWeight.clone(), names = o.skeleton.bones.map(b => b.name);
+    const full = W.array instanceof Uint8Array ? 255 : W.array instanceof Uint16Array ? 65535 : 1, get = ['getX', 'getY', 'getZ', 'getW'], mid = { fore: [.33, .81], hind: [.35, -.75] };
+    for (let i = 0; i < P.count; i++) {
+      let b = 0; for (let k = 1; k < 4; k++) if (W[get[k]](i) > W[get[b]](i)) b = k;
+      const m = /^(fore|hind)(foot|toes|_toe\d_\d)_([lr])$/.exec(names[J[get[b]](i)]), y = P.getY(i); if (!m || y > .26) continue;
+      const k = clamp((.26 - y) / .14, 0, 1), q = k * k * (3 - 2 * k), c = mid[m[1]], cx = m[3] === 'l' ? c[0] : -c[0], dx = P.getX(i) - cx, dz = P.getZ(i) - c[1], f = Math.min(1, .07 / (Math.hypot(dx, dz) || 1));
+      P.setXYZ(i, cx + dx * (1 + (f - 1) * q), y + (Math.max(y, .09) - y) * q, c[1] + dz * (1 + (f - 1) * q));
+      if (q > .5) { J.setXYZW(i, names.indexOf(m[1] + 'toes_' + m[3]), 0, 0, 0); W.setXYZW(i, full, 0, 0, 0); }
+    }
+    g = src.clone(); g.setAttribute('position', P); g.setAttribute('skinIndex', J); g.setAttribute('skinWeight', W); stumps.set(src, g);
+  }
+  o.geometry = g;
+}
+
 export function dragonFromRig(gltf, d) {
   const root = cloneSkinned(gltf.scene);
   const box = new THREE.Box3().setFromObject(gltf.scene), k = LENGTH / (box.max.z - box.min.z);
@@ -81,6 +101,7 @@ export function dragonFromRig(gltf, d) {
     if (!o.isMesh) return;
     if (o.name.startsWith('DragonHorns_') || (o.parent && o.parent.name.startsWith('DragonHorns_'))) o.visible = (o.name.startsWith('DragonHorns_') ? o.name : o.parent.name) === 'DragonHorns_' + d.horns;
     if (/^Opt_/.test(o.name)) o.visible = chosen(o.name, d);
+    if (d.legs === 'flipper' && o.isSkinnedMesh && /^(DragonBody|Opt_cover)/.test(o.name)) pawInFlipper(o);
     o.frustumCulled = false; // skinned: the bounds move with the bones
     const m = o.material = o.material.clone(); mats.push(m);
     if (m.map) m.map.encoding = THREE.LinearEncoding; // the game shows stored colours as they are

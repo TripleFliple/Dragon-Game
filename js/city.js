@@ -92,7 +92,7 @@ export class SeaCity {
   // 0 far away .. 1 in the city: the sea is clearer there
   near(p) { return this.C ? 1 - smooth(110, 260, Math.hypot(p.x - this.C.x, p.z - this.C.z)) : 0; }
   update(dt, cam) {
-    const C = this.C, g = this.g; if (!C) return; const d = Math.hypot(cam.x - C.x, cam.z - C.z), under = cam.y < 0; this.group.visible = d < (under ? 300 : 170) && cam.y < 90; if (!this.group.visible) return;
+    const C = this.C, g = this.g; if (!C) return; const d = Math.hypot(cam.x - C.x, cam.z - C.z), under = cam.y < 0; this.group.visible = d < (under ? 420 : 170) && cam.y < 90; if (!this.group.visible) return;
     this.uni.t.value = g.T; const o = this.o, T = g.T;
     this.fishes.forEach((f, i) => { const s = this.schools[f.s], a = s.a + T * s.v + f.o * .5, R = s.r + f.d + Math.sin(T * .6 + f.p) * .8, dir = s.v > 0 ? 1 : -1; o.position.set(Math.cos(a) * R, s.y + f.y + Math.sin(T * .5 + f.p) * .6, Math.sin(a) * R); o.rotation.set(0, (dir > 0 ? -a : Math.PI - a) + Math.sin(T * 9 + f.p) * .16, 0); o.scale.setScalar(f.k); o.updateMatrix(); this.fish.setMatrixAt(i, o.matrix); }); this.fish.instanceMatrix.needsUpdate = true;
     this.jellies.forEach((j, i) => { const b = Math.sin(T * 1.7 + j.p); o.position.set(j.x + Math.sin(T * .13 + j.p) * 5, j.y + Math.sin(T * .21 + j.p) * 4 + b * .3, j.z + Math.cos(T * .11 + j.p) * 5); o.rotation.set(Math.sin(T * .4 + j.p) * .2, T * .1, 0); o.scale.set(j.k * (1 + b * .13), j.k * (1 - b * .12), j.k * (1 + b * .13)); o.updateMatrix(); this.jelly.setMatrixAt(i, o.matrix); }); this.jelly.instanceMatrix.needsUpdate = true;
